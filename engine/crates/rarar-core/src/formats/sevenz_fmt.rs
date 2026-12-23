@@ -230,6 +230,8 @@ pub fn create<W: Write + Seek>(
             };
             o.set_dictionary_size(s.dictionary);
             o.set_cancellation(cancel.flag());
+            // L'encodeur lit des centaines de Mo d'avance : c'est ce qu'il a compressé qui compte.
+            o.set_progress(tracker.bytes_counter());
             o.into()
         };
         aes.clone().map(Into::into).into_iter().chain([codec]).collect()
@@ -279,7 +281,7 @@ pub fn create<W: Write + Seek>(
                 let methods = single.clone();
                 scope.spawn(move |_| {
                     let entries = batch.iter().map(|i| entry_for(i)).collect();
-                    let sources = batch.iter().map(|i| Source::new(i, tracker, cancel).into()).collect();
+                    let sources = batch.iter().map(|i| Source::new(i, level, tracker, cancel).into()).collect();
                     let _ = tx.send(prepare_block(methods, entries, sources).map_err(write_error));
                 });
                 queue.push_back(rx);
@@ -294,7 +296,7 @@ pub fn create<W: Write + Seek>(
 
     for item in large {
         cancel.check()?;
-        let source: SourceReader<_> = Source::new(item, tracker, cancel).into();
+        let source: SourceReader<_> = Source::new(item, level, tracker, cancel).into();
         let pushed = writer.push_archive_entries(vec![entry_for(item)], vec![source]).map(drop);
         cancel.check()?;
         pushed.map_err(write_error)?;
@@ -328,6 +330,7 @@ fn entry_for(item: &InputItem) -> SzEntry {
 /// Source ouverte seulement quand son tour vient : un bloc peut contenir des milliers de fichiers.
 struct Source<'a> {
     item: &'a InputItem,
+    level: CompressionLevel,
     tracker: &'a ProgressTracker,
     cancel: &'a CancelToken,
     state: SourceState<'a>,
@@ -341,8 +344,13 @@ enum SourceState<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn new(item: &'a InputItem, tracker: &'a ProgressTracker, cancel: &'a CancelToken) -> Self {
-        Self { item, tracker, cancel, state: SourceState::Closed }
+    fn new(
+        item: &'a InputItem,
+        level: CompressionLevel,
+        tracker: &'a ProgressTracker,
+        cancel: &'a CancelToken,
+    ) -> Self {
+        Self { item, level, tracker, cancel, state: SourceState::Closed }
     }
 }
 
@@ -356,11 +364,12 @@ impl Read for Source<'_> {
                     let path = &self.item.disk_path;
                     let file = File::open(path)
                         .map_err(|e| Marker::Sink(Box::new(Error::file(path)(e))).io())?;
-                    SourceState::File(TrackedReader::source(
-                        file.take(self.item.size),
-                        self.tracker,
-                        self.cancel,
-                    ))
+                    // Sans compression, aucun encodeur ne compte : on suit la lecture.
+                    let tracked = match self.level {
+                        CompressionLevel::Store => TrackedReader::source,
+                        _ => TrackedReader::uncounted,
+                    };
+                    SourceState::File(tracked(file.take(self.item.size), self.tracker, self.cancel))
                 }
             };
         }

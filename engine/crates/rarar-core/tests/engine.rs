@@ -612,8 +612,14 @@ fn pause_freezes_work_and_clock_then_resumes() {
                 cancel.set_paused(true);
                 tracker.set_paused(true);
                 // Le temps que les blocs déjà commencés se terminent.
-                std::thread::sleep(Duration::from_millis(1500));
-                let a = tracker.snapshot();
+                let mut a = tracker.snapshot();
+                for _ in 0..40 {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let last = std::mem::replace(&mut a, tracker.snapshot());
+                    if last.bytes_done == a.bytes_done {
+                        break;
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(500));
                 let b = tracker.snapshot();
                 assert!(!h.is_finished(), "{name} : la pause n'a rien suspendu");
@@ -674,6 +680,37 @@ fn progress_only_moves_forward_and_always_gives_an_estimate() {
     // ici, elle dépendrait de la charge de la machine.
     let running = |e: &&ProgressEvent| e.elapsed_ms > 800 && e.bytes_done > 0 && e.percent < Some(100.0);
     assert!(seen.iter().filter(running).all(|e| e.eta_ms.is_some()));
+}
+
+/// L'encodeur 7z lit d'avance un bloc par cœur : compter la lecture affichait 100 % presque aussitôt.
+#[test]
+fn sevenz_progress_follows_compression_not_reading() {
+    let t = TempDir::new().unwrap();
+    let src = t.path().join("s.bin");
+    fs::write(&src, noise(96 << 20, 8)).unwrap();
+    let o = CreateOptions {
+        inputs: vec![src],
+        output_path: t.path().join("a.7z"),
+        format: ArchiveFormat::SevenZ,
+        level: CompressionLevel::Normal,
+        password: None,
+        threads: 4,
+        exclude_junk: false,
+    };
+    let tracker = Arc::new(ProgressTracker::silent("create"));
+    let tr = tracker.clone();
+    let start = Instant::now();
+    let h = std::thread::spawn(move || create_archive(&o, &tr, &CancelToken::new()));
+    let mut full = None;
+    while !h.is_finished() {
+        if full.is_none() && tracker.snapshot().percent >= Some(99.0) {
+            full = Some(start.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let total = start.elapsed();
+    assert_eq!(h.join().unwrap().unwrap().bytes_processed, 96 << 20);
+    assert!(full.is_none_or(|f| f > total / 2), "99 % affichés après {full:?} sur {total:?}");
 }
 
 // ---------------------------------------------------------------- Destination et conflits
