@@ -15,8 +15,9 @@ public static class Fenetre {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Cadre r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int id);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr apres, int x, int y, int l, int h, uint o);
-    /* Au-dessus des autres, sans y rester : Windows ne dessine pas une fenêtre entièrement recouverte. */
+    /* Au-dessus des autres, sans y rester. */
     public static void Montrer(IntPtr w) { SetWindowPos(w, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(w, (IntPtr)(-2), 0, 0, 0, 0, 0x13); }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int a, out Cadre r, int taille);
@@ -50,6 +51,13 @@ public class Quai : Form {
     static void Aller(int x, int y) {
         var e = Screen.PrimaryScreen.Bounds;
         mouse_event(0x8001, (int)((x + 0.5) * 65536 / e.Width), (int)((y + 0.5) * 65536 / e.Height), 0, IntPtr.Zero);
+    }
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint e);
+    /* Écran en veille, Windows ne dessine plus les apps WinUI : on le réveille, puis on le garde allumé. */
+    public static void Reveiller() { SetThreadExecutionState(0x80000003); mouse_event(1, 2, 0, 0, IntPtr.Zero); mouse_event(1, -2, 0, 0, IntPtr.Zero); Thread.Sleep(1500); }
+    public static void Cliquer(int x, int y) {
+        var avant = Cursor.Position; Aller(x, y); Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(100); Cursor.Position = avant;
     }
     public static void Glisser(int x1, int y1, int x2, int y2) {
         var avant = Cursor.Position;
@@ -127,8 +135,17 @@ function Photo($nom) {
 }
 function Devant {
     # Une autre fenêtre pourrait recevoir la saisie à sa place.
-    [void][Fenetre]::SetForegroundWindow($script:p.MainWindowHandle); Start-Sleep -Milliseconds 400
-    Exiger ([Fenetre]::GetForegroundWindow() -eq $script:p.MainWindowHandle) 'La fenêtre ne passe pas au premier plan'
+    for ($i = 0; $i -lt 5; $i++) {
+        $script:p.Refresh(); $w = $script:p.MainWindowHandle
+        [void][Fenetre]::SetForegroundWindow($w); Start-Sleep -Milliseconds 400
+        if ([Fenetre]::GetForegroundWindow() -eq $w) { return }
+        # Windows refuse parfois à un programme de changer la fenêtre active, jamais à un clic de souris.
+        [Fenetre]::Montrer($w); $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($w, [ref]$r)
+        [Quai]::Cliquer([int](($r.G + $r.D) / 2), $r.H + 20); Start-Sleep -Milliseconds 400
+        if ([Fenetre]::GetForegroundWindow() -eq $w) { return }
+    }
+    $id = 0; [void][Fenetre]::GetWindowThreadProcessId([Fenetre]::GetForegroundWindow(), [ref]$id); $autre = Get-Process -Id $id -ErrorAction Ignore
+    Exiger $false "La fenêtre ne passe pas au premier plan, occupé par « $($autre.ProcessName) » ($($autre.MainWindowTitle))"
 }
 function Lancer($arguments) {
     $n = if ($arguments) { Start-Process $exe -ArgumentList $arguments -PassThru } else { Start-Process $exe -PassThru }
@@ -162,6 +179,7 @@ try {
     $gros = "$donnees\gros.bin"; $flux = [IO.File]::Create($gros); $bloc = New-Object byte[] (16MB); $hasard = New-Object Random 7
     1..24 | ForEach-Object { $hasard.NextBytes($bloc); $flux.Write($bloc, 0, $bloc.Length) }; $flux.Close()
 
+    [Quai]::Reveiller()
     Regler 'Light'; Lancer
     Verifier 'accueil' { [void](Attendre 'Ouvrir une archive' 'Button'); Start-Sleep 1; Photo 'accueil-clair' }
     Verifier 'ouverture par une seconde instance' { Lancer "--ouvrir `"$donnees\Projet été.zip`""; [void](Attendre 'Projet été, dossier*' 'ListItem') }
