@@ -140,6 +140,18 @@ fn assert_same_tree(a: &Path, b: &Path) {
     }
 }
 
+/// Sous Windows, créer un lien symbolique demande le mode développeur ou un administrateur.
+/// Sans ce droit, RARAR laisse les liens de côté et le dit dans son résumé.
+fn links_allowed() -> bool {
+    #[cfg(windows)]
+    {
+        let t = TempDir::new().unwrap();
+        std::os::windows::fs::symlink_file("x", t.path().join("lien")).is_ok()
+    }
+    #[cfg(not(windows))]
+    true
+}
+
 /// Rien d'autre que les noms attendus : ni fichier provisoire, ni reste.
 fn assert_only(dir: &Path, expected: &[&str]) {
     let mut found: Vec<_> =
@@ -434,7 +446,6 @@ fn stored_rar(path: &Path, items: &[(&str, RarItem<'_>)]) {
 }
 
 /// RAR 4 contenant un lien : sa cible est le contenu de l'entrée, pas un champ d'en-tête.
-#[cfg(unix)]
 #[test]
 fn rar4_links() {
     fn block(kind: u8, flags: u16, body: &[u8]) -> Vec<u8> {
@@ -465,7 +476,13 @@ fn rar4_links() {
     fs::write(&archive, rar).unwrap();
     assert!(list_archive(&archive, None).unwrap().entries[1].is_link);
     let out = t.path().join("out");
-    extract(&archive, &out, None).unwrap();
+    let done = extract(&archive, &out, None).unwrap();
+    assert_eq!(fs::read_to_string(out.join("cible.txt")).unwrap(), "contenu");
+    if !links_allowed() {
+        assert_eq!(done.skipped, 1);
+        return assert_only(&out, &["cible.txt"]);
+    }
+    assert_eq!(done.skipped, 0);
     assert_eq!(fs::read_link(out.join("lien")).unwrap(), Path::new("cible.txt"));
     assert_eq!(fs::read_to_string(out.join("lien")).unwrap(), "contenu");
 }
@@ -773,6 +790,108 @@ fn blocks_zip_slip() {
     assert_only(t.path(), &["evil.zip"]);
 }
 
+/// Équivalent Windows de `blocks_escapes_through_links`, avec ce qui n'existe que là : jonctions,
+/// lettres de lecteur, barres inversées, partages réseau.
+#[cfg(windows)]
+#[test]
+fn blocks_escapes_through_windows_links() {
+    let t = TempDir::new().unwrap();
+    let outside = t.path().join("dehors");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("témoin.txt"), "intact").unwrap();
+
+    // Une jonction déjà présente dans la destination : tout compte peut en créer.
+    for policy in [ConflictPolicy::KeepBoth, ConflictPolicy::Overwrite, ConflictPolicy::Skip, ConflictPolicy::Fail] {
+        let dest = t.path().join(format!("{policy:?}"));
+        fs::create_dir(&dest).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(dest.join("piège")).arg(&outside).output().unwrap();
+        assert!(made.status.success());
+        let evil = t.path().join("evil.zip");
+        for name in ["piège/x.txt", "PIÈGE/témoin.txt", "piège/sous/dossier/x.txt"] {
+            evil_zip(&evil, name);
+            let o = ExtractOptions { conflict: policy, ..options(&evil, ExtractTarget::Custom(dest.clone()), None) };
+            assert!(matches!(run(&o), Err(Error::UnsafePath { .. })), "{name} {policy:?}");
+        }
+        // Un fichier du même nom que la jonction ne la traverse pas non plus.
+        evil_zip(&evil, "piège");
+        let _ = run(&ExtractOptions { conflict: policy, ..options(&evil, ExtractTarget::Custom(dest.clone()), None) });
+        assert_only(&outside, &["témoin.txt"]);
+        assert_eq!(fs::read_to_string(outside.join("témoin.txt")).unwrap(), "intact");
+    }
+
+    // Des liens livrés par l'archive, chacun suivi d'un fichier qui tente de passer à travers.
+    let absolute = outside.to_string_lossy().into_owned();
+    let verbatim = format!(r"\\?\{absolute}");
+    let drive_relative = absolute.replacen('\\', "", 1);
+    let slashed = absolute.replace('\\', "/");
+    let targets = [
+        &absolute, &verbatim, &drive_relative, &slashed, "../dehors", r"..\dehors", r"x\..\..\dehors", ".. /dehors",
+        "...", r"\Windows", "/Windows", r"\\localhost\c$\Windows", "//localhost/c$/Windows", "C:",
+    ];
+    for (i, target) in targets.into_iter().enumerate() {
+        let tar_path = t.path().join("evil.tar");
+        let mut b = tar::Builder::new(fs::File::create(&tar_path).unwrap());
+        for kind in [tar::EntryType::Symlink, tar::EntryType::Link] {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_size(0);
+            let name = if kind == tar::EntryType::Symlink { "sortie" } else { "dur" };
+            h.set_path(name).unwrap();
+            h.set_link_name_literal(target).unwrap();
+            h.set_cksum();
+            b.append(&h, std::io::empty()).unwrap();
+        }
+        let mut h = tar::Header::new_gnu();
+        h.set_size(5);
+        b.append_data(&mut h, "sortie/pwned.txt", &b"pwned"[..]).unwrap();
+        b.finish().unwrap();
+        drop(b);
+        let zip = t.path().join("evil-lien.zip");
+        let mut zw = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+        zw.add_symlink("sortie", target, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.finish().unwrap();
+        let rar = t.path().join("evil-lien.rar");
+        stored_rar(&rar, &[("sortie", RarItem::Link(target))]);
+
+        for (kind, archive) in [("tar", &tar_path), ("zip", &zip), ("rar", &rar)] {
+            let dest = t.path().join(format!("{kind} {i}"));
+            // Refuser toute l'archive convient aussi.
+            if extract(archive, &dest, None).is_err() {
+                continue;
+            }
+            for name in ["sortie", "dur"] {
+                let found = dest.join(name).symlink_metadata();
+                assert!(!found.is_ok_and(|m| m.is_symlink()), "{kind} : lien vers {target}");
+            }
+        }
+        assert_only(&outside, &["témoin.txt"]);
+    }
+
+    // Un lien honnête, lui, est recréé dès que Windows le permet.
+    let tar_path = t.path().join("bon.tar");
+    let mut b = tar::Builder::new(fs::File::create(&tar_path).unwrap());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(3);
+    b.append_data(&mut h, "d/bon.txt", &b"bon"[..]).unwrap();
+    for (name, target) in [("d/lien", "bon.txt"), ("dossier", "d")] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let dest = t.path().join("bon");
+    let done = extract(&tar_path, &dest, None).unwrap();
+    if links_allowed() {
+        assert_eq!(done.skipped, 0);
+        assert_eq!(fs::read_to_string(dest.join("d/lien")).unwrap(), "bon");
+        assert_eq!(fs::read_to_string(dest.join("dossier/bon.txt")).unwrap(), "bon");
+    } else {
+        assert_eq!(done.skipped, 2);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn blocks_escapes_through_links() {
@@ -867,6 +986,7 @@ fn quarantine_follows_extracted_files() {
     }
 }
 
+/// Équivalent Windows de `quarantine_follows_extracted_files`.
 #[cfg(windows)]
 #[test]
 fn mark_of_the_web_follows_extracted_files() {
@@ -928,53 +1048,110 @@ fn a_locked_file_is_reported() {
 
 // ---------------------------------------------------------------- Compatibilité avec d'autres outils
 
-/// `tar.exe` (libarchive) et .NET, livrés avec Windows 11, lisent nos archives, et nous les leurs.
+#[cfg(windows)]
+const BSDTAR: &str = r"C:\Windows\System32\tar.exe";
+
+#[cfg(windows)]
+fn succeeds(c: &mut std::process::Command) {
+    let o = c.output().unwrap();
+    assert!(o.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}
+
+#[cfg(windows)]
+fn powershell(script: String) {
+    let script = format!("$ErrorActionPreference='Stop'; {script}");
+    succeeds(std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]));
+}
+
+/// `tar.exe` ne lit que les noms de la page de code de Windows : accents oui, emoji non.
+#[cfg(windows)]
+fn plain_tree(root: &Path) -> PathBuf {
+    let p = root.join("simple/projet");
+    fs::create_dir_all(p.join("dossier")).unwrap();
+    fs::write(p.join("gros.bin"), noise(3 * 1024 * 1024 + 5, 3)).unwrap();
+    fs::write(p.join("dossier/été.txt"), "accents").unwrap();
+    p
+}
+
+/// Équivalent Windows de `system_tools_read_our_archives`.
 #[cfg(windows)]
 #[test]
-fn windows_tools_and_rarar_understand_each_other() {
+fn windows_tools_read_our_archives() {
     use std::process::Command;
     let t = TempDir::new().unwrap();
     let inputs = sample_tree(t.path());
-    let accents = "projet/src/profond/encore/été à Noël ❤️.txt";
-    let ok = |c: &mut Command| {
-        let o = c.output().unwrap();
-        assert!(o.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    };
-    let same = |a: &str, out: &Path| {
-        assert!(fs::read(inputs[0].join(a)).unwrap() == fs::read(out.join("projet").join(a)).unwrap(), "{a} dans {}", out.display());
-    };
-    let bsdtar = r"C:\Windows\System32\tar.exe";
-    // `tar.exe` ne lit que les noms de sa page de code : accents oui, emoji non.
-    let plain = t.path().join("simple/projet");
-    fs::create_dir_all(&plain).unwrap();
-    fs::copy(inputs[0].join("gros.bin"), plain.join("gros.bin")).unwrap();
-    fs::write(plain.join("été.txt"), "accents").unwrap();
-    let zip = t.path().join("nous.zip");
-    create(&inputs, &zip, ArchiveFormat::Zip, None).unwrap();
-    for (format, ext) in [(ArchiveFormat::SevenZ, "7z"), (ArchiveFormat::TarGz, "tar.gz")] {
-        let archive = t.path().join(format!("nous.{ext}"));
-        create(std::slice::from_ref(&plain), &archive, format, None).unwrap();
-        let out = t.path().join(format!("tar {ext}"));
+    // .NET, puis le dossier compressé de l'Explorateur.
+    for level in [CompressionLevel::Store, CompressionLevel::Normal] {
+        let zip = t.path().join(format!("{level:?}.zip"));
+        create_level(&inputs, &zip, ArchiveFormat::Zip, None, level).unwrap();
+        let (net, shell) = (t.path().join(format!("net {level:?}")), t.path().join(format!("shell {level:?}")));
+        fs::create_dir(&shell).unwrap();
+        powershell(format!(
+            "Expand-Archive '{0}' '{1}'; $s = New-Object -ComObject Shell.Application; \
+             $s.NameSpace('{2}').CopyHere($s.NameSpace('{0}').Items(), 0x614)",
+            zip.display(), net.display(), shell.display()
+        ));
+        for out in [net, shell] {
+            for file in ["log.txt", "gros.bin", "vide.txt", "src/main.rs", "src/profond/encore/été à Noël ❤️.txt"] {
+                assert!(fs::read(inputs[0].join(file)).unwrap() == fs::read(out.join("projet").join(file)).unwrap(), "{file} dans {}", out.display());
+            }
+        }
+    }
+    // libarchive, y compris l'AES des ZIP.
+    let plain = plain_tree(t.path());
+    for (name, format, password) in [
+        ("aes.zip", ArchiveFormat::Zip, Some("secret")),
+        ("a.7z", ArchiveFormat::SevenZ, None),
+        ("a.tar", ArchiveFormat::Tar, None),
+        ("a.tar.gz", ArchiveFormat::TarGz, None),
+    ] {
+        let archive = t.path().join(name);
+        create(std::slice::from_ref(&plain), &archive, format, password).unwrap();
+        let out = t.path().join(format!("bsdtar {name}"));
         fs::create_dir(&out).unwrap();
-        ok(Command::new(bsdtar).arg("-xf").arg(&archive).arg("-C").arg(&out));
+        let mut c = Command::new(BSDTAR);
+        c.arg("-xf").arg(&archive);
+        if let Some(p) = password {
+            c.args(["--passphrase", p]);
+        }
+        succeeds(c.arg("-C").arg(&out));
         assert_same_tree(&plain, &out.join("projet"));
     }
-    let script = format!(
-        "$ErrorActionPreference='Stop'; Expand-Archive '{}' '{}'; Compress-Archive '{}' '{}'",
-        zip.display(), t.path().join("ps").display(), inputs[0].display(), t.path().join("eux.zip").display()
-    );
-    ok(Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]));
-    same("log.txt", &t.path().join("ps"));
-    assert!(t.path().join("ps").join(accents).exists());
-    for ext in ["tar", "tar.gz", "7z"] {
-        ok(Command::new(bsdtar).args(["-a", "-cf", &format!("eux.{ext}"), "projet"]).current_dir(t.path().join("simple")));
-    }
-    for ext in ["zip", "tar", "tar.gz", "7z"] {
-        let out = t.path().join(format!("de {ext}"));
-        let from = if ext == "zip" { t.path().to_path_buf() } else { t.path().join("simple") };
-        extract(&from.join(format!("eux.{ext}")), &out, None).unwrap();
-        same("gros.bin", &out);
-        assert!(out.join(if ext == "zip" { accents } else { "projet/été.txt" }).exists(), "{ext}");
+}
+
+/// Équivalent Windows de `reads_archives_made_by_system_tools`.
+#[cfg(windows)]
+#[test]
+fn reads_archives_made_by_windows_tools() {
+    use std::process::Command;
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    let net = t.path().join("net.zip");
+    powershell(format!("Compress-Archive '{}' '{}'", inputs[0].display(), net.display()));
+    let out = t.path().join("sortie net");
+    extract(&net, &out, None).unwrap();
+    assert!(fs::read(out.join("projet/gros.bin")).unwrap() == fs::read(inputs[0].join("gros.bin")).unwrap());
+    assert!(out.join("projet/src/profond/encore/été à Noël ❤️.txt").exists());
+
+    let plain = plain_tree(t.path());
+    for (name, options, password) in [
+        ("bsd.7z", &[][..], None),
+        ("bsd.tar", &[], None),
+        ("bsd.tar.gz", &[], None),
+        ("bsd.zip", &[], None),
+        ("zipcrypto.zip", &["--options", "zip:encryption=traditional", "--passphrase", "secret"], Some("secret")),
+        ("aes.zip", &["--options", "zip:encryption=aes256", "--passphrase", "secret"], Some("secret")),
+    ] {
+        let archive = t.path().join(name);
+        succeeds(Command::new(BSDTAR).arg("-a").args(options).arg("-cf").arg(&archive).arg("projet").current_dir(t.path().join("simple")));
+        let out = t.path().join(format!("sortie {name}"));
+        extract(&archive, &out, password).unwrap_or_else(|e| panic!("{name} : {e}"));
+        assert_same_tree(&plain, &out.join("projet"));
+        assert_only(&out, &["projet"]);
+        if password.is_some() {
+            assert!(matches!(extract(&archive, &t.path().join("non"), None), Err(Error::PasswordRequired)));
+            assert!(matches!(extract(&archive, &t.path().join("non"), Some("faux")), Err(Error::InvalidPassword)));
+        }
     }
 }
 
