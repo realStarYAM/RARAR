@@ -1,0 +1,29 @@
+# TEMPORAIRE : compare les façons de lancer les essais Windows. À retirer avant la fusion.
+name: Enquête
+on:
+  push:
+    branches: [v2-windows]
+permissions:
+  contents: read
+jobs:
+  enquete:
+    name: Enquête ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, machine: windows-2025 }
+          - { arch: arm64, machine: windows-11-arm }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - shell: powershell
+        run: |
+          rustup toolchain install stable --profile minimal; rustup default stable
+          windows/package.ps1
+      - shell: powershell
+        run: windows/tests/enquete.ps1 -Arch ${{ matrix.arch }}
