@@ -1,14 +1,28 @@
 ﻿<#
     Construit l'app Windows, puis dans dist : l'installateur EXE, la version portable et le MSIX,
     chacun avec son empreinte SHA-256.   .\windows\package.ps1 [-Arch x64|arm64]
+    L'autre architecture que celle du PC demande la cible Rust et les outils C++ correspondants.
 #>
-param([ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }))
+param([ValidateSet('x64', 'arm64')][string]$Arch)
 $ErrorActionPreference = 'Stop'
+# L'architecture du PC, pas celle du programme appelant : sur un PC ARM64, un terminal x64 émulé
+# (Git Bash, par exemple) transmet PROCESSOR_ARCHITECTURE=AMD64.
+$hote = if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+if (!$Arch) { $Arch = $hote }
+$cibles = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }
 $ici = $PSScriptRoot; $depot = Split-Path $ici; $dist = "$depot\dist"; $travail = "$ici\dist\$Arch"
 $version = [regex]::Match((Get-Content "$depot\engine\Cargo.toml" -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
 function Controler($quoi) { if ($LASTEXITCODE -ne 0) { throw "$quoi : échec ($LASTEXITCODE)" } }
 
-"Construction de RARAR $version pour $Arch..."
+"Construction de RARAR $version pour $Arch, sur un PC $hote (processus : $env:PROCESSOR_ARCHITECTURE)..."
+if ($Arch -ne $hote) {
+    $cargo = "$env:USERPROFILE\.cargo\bin"; if (Test-Path "$cargo\rustup.exe") { $env:Path = "$cargo;$env:Path" }
+    if ((rustup target list --installed) -notcontains $cibles[$Arch]) { throw "Construire pour $Arch sur ce PC $hote demande : rustup target add $($cibles[$Arch])" }
+    $outilsC = @{ x64 = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'; arm64 = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' }[$Arch]
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (!(Test-Path $vswhere) -or !(& $vswhere -all -products * -requires $outilsC -property installationPath)) { throw "Construire pour $Arch sur ce PC $hote demande le composant Visual Studio $outilsC" }
+    "Attention : ces paquets $Arch ne sont pas essayés sur ce PC $hote."
+}
 if (Test-Path $travail) { Remove-Item $travail -Recurse -Force }
 New-Item -ItemType Directory -Force $dist, $travail | Out-Null
 # L'édition de liens native cherche vswhere dans le PATH.
@@ -42,7 +56,6 @@ dotnet restore $outils -nologo -v quiet; Controler 'Outils'
 $paquets = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$env:USERPROFILE\.nuget\packages" }
 $lus = @{}; foreach ($r in ([xml](Get-Content $outils -Raw)).Project.ItemGroup.PackageReference) { $lus[$r.Include] = "$paquets\$($r.Include.ToLower())\$($r.Version)" }
 $iscc = "$($lus['Tools.InnoSetup'])\tools\ISCC.exe"
-$hote = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $kit = (Get-ChildItem "$($lus['Microsoft.Windows.SDK.BuildTools'])\bin" -Directory | Select-Object -Last 1).FullName + "\$hote"
 
 'Installateur EXE...'
@@ -55,10 +68,9 @@ Copy-Item $app $portable -Recurse -Force -Container:$true
 New-Item -ItemType File "$portable\RARAR.portable" | Out-Null
 $zip = "$dist\RARAR-Windows-$Arch-Portable.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-# Compressée par RARAR elle-même.
-$cible = @{ x64 = 'x86_64'; arm64 = 'aarch64' }[$Arch]
-$outil = "$depot\engine\target\$cible-pc-windows-msvc\release\rarar.exe"
-if ($hote -ne $Arch -and $Arch -eq 'arm64') { throw 'La version ARM64 se construit sur un PC ARM64.' }
+# Compressée par RARAR elle-même, dans la version que ce PC sait lancer.
+$outil = "$depot\engine\target\$($cibles[$hote])\release\rarar.exe"
+if ($Arch -ne $hote) { & "$ici\moteur.ps1" -Cible $cibles[$hote]; Controler 'Outil de compression' }
 & $outil create --level maximum $zip $portable | Out-Null; Controler 'Version portable'
 & $outil test $zip | Out-Null; Controler 'Contrôle de la version portable'
 

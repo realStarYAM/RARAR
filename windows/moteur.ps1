@@ -8,6 +8,7 @@ if (Test-Path "$cargo\cargo.exe") { $env:Path = "$cargo;$env:Path" }
 $depot = Split-Path $PSScriptRoot
 $env:CARGO_ENCODED_RUSTFLAGS = @('-Ctarget-feature=+crt-static', "--remap-path-prefix=$env:USERPROFILE=/build",
     "--remap-path-prefix=$depot=/rarar") -join [char]0x1f
-Set-Location "$depot\engine"
+Push-Location "$depot\engine"
 cargo build --release --locked -p rarar-ffi -p rarar-shell -p rarar-cli --target $Cible
-exit $LASTEXITCODE
+$code = $LASTEXITCODE; Pop-Location
+exit $code
