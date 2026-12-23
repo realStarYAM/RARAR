@@ -385,3 +385,48 @@ impl Read for Source<'_> {
         Ok(n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// L'encodeur 7z lit d'avance un bloc par cœur : compter la lecture affichait 100 % presque aussitôt.
+    /// L'archive reste en mémoire : sur un disque occupé, l'écrire peut durer plus que la compression mesurée ici.
+    #[test]
+    fn progress_follows_compression_not_reading() {
+        const SIZE: usize = 96 << 20;
+        let t = tempfile::TempDir::new().unwrap();
+        let src = t.path().join("s.bin");
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let noise = std::iter::repeat_with(|| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x.to_le_bytes()
+        });
+        std::fs::write(&src, noise.take(SIZE / 8).flatten().collect::<Vec<u8>>()).unwrap();
+        let inputs = crate::formats::collect_inputs(&[src], false).unwrap();
+        let tracker = ProgressTracker::silent("create");
+        tracker.set_totals(inputs.file_count, inputs.total_bytes);
+        let start = Instant::now();
+        let mut full = None;
+        std::thread::scope(|s| {
+            let h = s.spawn(|| {
+                let out = io::Cursor::new(Vec::new());
+                create(&inputs, out, CompressionLevel::Normal, None, 4, &tracker, &CancelToken::new())
+            });
+            while !h.is_finished() {
+                if full.is_none() && tracker.snapshot().percent >= Some(99.0) {
+                    full = Some(start.elapsed());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(h.join().unwrap().unwrap().into_inner().len() > SIZE);
+        });
+        let total = start.elapsed();
+        assert_eq!(tracker.bytes_done(), SIZE as u64);
+        println!("99 % après {full:?} sur {total:?}");
+        assert!(full.is_none_or(|f| f > total / 2), "99 % affichés après {full:?} sur {total:?}");
+    }
+}
