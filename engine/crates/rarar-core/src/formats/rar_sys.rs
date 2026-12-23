@@ -9,6 +9,11 @@ use libc::{c_char, c_int, c_uint, wchar_t};
 use std::ffi::c_void;
 use unrar_sys as sys;
 
+// UnRAR lit le registre et tire des nombres aléatoires, mais sa crate oublie cette bibliothèque.
+#[cfg(windows)]
+#[link(name = "advapi32")]
+unsafe extern "C" {}
+
 pub type Callback = extern "C" fn(sys::UINT, sys::LPARAM, sys::LPARAM, sys::LPARAM) -> c_int;
 
 #[repr(C, packed)]

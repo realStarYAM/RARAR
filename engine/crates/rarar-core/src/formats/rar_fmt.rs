@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn finds_first_volume() {
-        let f = |s: &str| first_volume(Path::new(s)).map(|p| p.to_string_lossy().into_owned());
+        let f = |s: &str| first_volume(Path::new(s)).map(|p| p.to_string_lossy().replace('\\', "/"));
         assert_eq!(f("/a/film.part07.rar").as_deref(), Some("/a/film.part01.rar"));
         assert_eq!(f("/a/Film.PART3.RAR").as_deref(), Some("/a/Film.PART1.RAR"));
         assert_eq!(f("/a/film.r03").as_deref(), Some("/a/film.rar"));

@@ -1,0 +1,5 @@
+# Mêmes fins de ligne sur Mac, Windows et Linux.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.rar binary

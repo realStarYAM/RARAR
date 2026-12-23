@@ -122,7 +122,7 @@ impl Extractor {
     }
 
     pub fn add_dir(&self, rel: &str, attributes: FileAttributes) -> Result<()> {
-        let path = self.root.join(rel);
+        let path = platform::disk_path(&self.root, rel);
         self.prepare_dir(&path, rel)?;
         let mut state = self.state();
         // On ne modifie pas un dossier qui existait avant nous.
@@ -147,7 +147,7 @@ impl Extractor {
 
     /// Ouvre un fichier en écriture. `None` : le conflit demande de l'ignorer.
     pub fn open(&self, rel: &str, attributes: FileAttributes) -> Result<Option<PendingFile<'_>>> {
-        let target = self.root.join(rel);
+        let target = platform::disk_path(&self.root, rel);
         let parent = target.parent().unwrap_or(&self.root).to_path_buf();
         self.prepare_dir(&parent, rel)?;
         if target.symlink_metadata().is_ok() {
@@ -178,7 +178,7 @@ impl Extractor {
     fn claim(&self, target: &Path) -> Option<PathBuf> {
         let mut state = self.state();
         let taken = |state: &State, p: &Path| {
-            state.claimed.contains(p) || p.symlink_metadata().is_ok()
+            state.claimed.contains(&claim_key(p)) || p.symlink_metadata().is_ok()
         };
         let chosen = if !taken(&state, target) {
             target.to_path_buf()
@@ -190,7 +190,7 @@ impl Extractor {
         } else {
             unique_path(target, |p| taken(&state, p))
         };
-        state.claimed.insert(chosen.clone());
+        state.claimed.insert(claim_key(&chosen));
         state.created_files.push(chosen.clone());
         Some(chosen)
     }
@@ -219,7 +219,7 @@ impl Extractor {
             )
         };
         for (rel, source) in hardlinks {
-            let (target, source) = (self.root.join(&rel), self.root.join(&source));
+            let (target, source) = (platform::disk_path(&self.root, &rel), platform::disk_path(&self.root, &source));
             let safe = source.symlink_metadata().is_ok_and(|m| m.is_file())
                 && source.parent().is_some_and(|p| self.state().verified.contains(p));
             if let Some(parent) = target.parent() {
@@ -237,7 +237,7 @@ impl Extractor {
             }
         }
         for (rel, link_target) in links {
-            let target = self.root.join(&rel);
+            let target = platform::disk_path(&self.root, &rel);
             if let Some(parent) = target.parent() {
                 self.prepare_dir(parent, &rel)?;
             }
@@ -297,7 +297,7 @@ impl PendingFile<'_> {
             return Ok(());
         };
         self.owner.finalize(&self.temp, self.attributes, false);
-        fs::rename(&self.temp, &path).map_err(Error::file(&path))?;
+        platform::rename(&self.temp, &path).map_err(Error::file(&path))?;
         self.temp.clear();
         Ok(())
     }
@@ -327,6 +327,11 @@ impl Drop for PendingFile<'_> {
             let _ = fs::remove_file(&self.temp);
         }
     }
+}
+
+/// Windows ne distingue pas « A.txt » de « a.txt » : le second écraserait le premier.
+fn claim_key(path: &Path) -> PathBuf {
+    if cfg!(windows) { path.to_string_lossy().to_lowercase().into() } else { path.to_path_buf() }
 }
 
 /// Crée les dossiers manquants et les note, du plus haut au plus profond.

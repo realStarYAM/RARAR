@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -22,12 +22,12 @@ pub fn unix_mode(meta: &Metadata) -> u32 {
     if meta.is_dir() { S_IFDIR | 0o755 } else { S_IFREG | 0o644 }
 }
 
-/// Date de modification, en secondes depuis 1970.
 /// Date de Windows (centaines de nanosecondes depuis 1601) en secondes Unix.
 pub fn from_filetime(t: u64) -> i64 {
     (t / 10_000_000) as i64 - 11_644_473_600
 }
 
+/// Date de modification, en secondes depuis 1970.
 pub fn modified(meta: &Metadata) -> i64 {
     match meta.modified().map(|t| t.duration_since(UNIX_EPOCH)) {
         Ok(Ok(after)) => after.as_secs() as i64,
@@ -64,12 +64,77 @@ pub fn symlink(target: &str, link: &Path) -> io::Result<()> {
     {
         std::os::unix::fs::symlink(target, link)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        // Sous Windows, créer un lien demande un privilège particulier.
-        let _ = (target, link);
-        Err(io::ErrorKind::Unsupported.into())
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        use windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD;
+        let target = PathBuf::from(target.replace('/', "\\"));
+        // Windows distingue les liens vers un dossier de ceux vers un fichier.
+        let is_dir = link.parent().is_some_and(|p| p.join(&target).is_dir());
+        let made = if is_dir { symlink_dir(&target, link) } else { symlink_file(&target, link) };
+        // Créer un lien demande le mode développeur ou un compte administrateur.
+        made.map_err(|e| match e.raw_os_error() {
+            Some(code) if code == ERROR_PRIVILEGE_NOT_HELD as i32 => io::ErrorKind::Unsupported.into(),
+            _ => e,
+        })
     }
+}
+
+/// Emplacement sur le disque d'une entrée au chemin déjà normalisé.
+///
+/// Sous Windows, `a:b` écrirait dans un flux caché du fichier `a`, `nul.txt` désigne un
+/// périphérique et `x.` devient `x` : ces noms sont adaptés, comme le fait l'Explorateur.
+pub fn disk_path(root: &Path, entry: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    if cfg!(windows) {
+        path.extend(entry.split('/').map(windows_name));
+    } else {
+        path.push(entry);
+    }
+    path
+}
+
+/// Nom de fichier accepté par Windows, le plus proche possible de `segment`.
+pub fn windows_name(segment: &str) -> String {
+    let mut name: String = segment
+        .chars()
+        .map(|c| if c < ' ' || "<>:\"|?*\\".contains(c) { '_' } else { c })
+        .collect();
+    let kept = name.trim_end_matches(['.', ' ']).len();
+    if kept < name.len() {
+        let dropped = name.len() - kept;
+        name.replace_range(kept.., &"_".repeat(dropped));
+    }
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let numbered = ["COM", "LPT"].iter().any(|p| {
+        stem.strip_prefix(p).is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+    });
+    if numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        name.insert(0, '_');
+    }
+    name
+}
+
+/// Un antivirus ou l'indexation ouvre souvent un fichier à l'instant où il est écrit, et Windows
+/// refuse alors de le renommer. On insiste une demi-seconde avant d'abandonner.
+fn retry_if_busy(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    if cfg!(windows) {
+        for _ in 0..10 {
+            match action() {
+                // Accès refusé, ou fichier utilisé par un autre programme.
+                Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                result => return result,
+            }
+        }
+    }
+    action()
+}
+
+/// Renomme en remplaçant ce qui porte déjà ce nom.
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    retry_if_busy(|| fs::rename(from, to))
 }
 
 /// Renomme sans jamais remplacer : erreur `AlreadyExists` si le nom est déjà pris.
@@ -97,6 +162,40 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
             return Err(error);
         }
     }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+        let (a, b) = (long_path(from)?, long_path(to)?);
+        // Sans MOVEFILE_REPLACE_EXISTING, l'appel échoue si le nom est pris, sur tous les disques.
+        // SAFETY: les deux chaînes sont terminées par un zéro et vivent jusqu'à la fin de l'appel.
+        retry_if_busy(|| match unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 0) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        })
+    }
+    #[cfg(not(windows))]
+    rename_one_at_a_time(from, to)
+}
+
+/// Chemin absolu sans la limite de 260 caractères, terminé par un zéro.
+#[cfg(windows)]
+fn long_path(path: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let path = std::path::absolute(path)?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let slashes = [u16::from(b'\\'); 2];
+    let prefix = match wide.starts_with(&slashes) {
+        // Déjà `\\?\…` ou `\\.\…`.
+        true if matches!(wide.get(2), Some(&c) if c == u16::from(b'?') || c == u16::from(b'.')) => "",
+        true => r"\\?\UNC",
+        false => r"\\?\",
+    };
+    let rest = if prefix.ends_with('C') { &wide[1..] } else { &wide[..] };
+    Ok(prefix.encode_utf16().chain(rest.iter().copied()).chain([0]).collect())
+}
+
+#[cfg(not(windows))]
+fn rename_one_at_a_time(from: &Path, to: &Path) -> io::Result<()> {
     // Certains disques (exFAT, réseau) n'ont pas de renommage exclusif : au moins, les travaux
     // de RARAR passent ici un par un.
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -107,24 +206,43 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Marque de quarantaine de l'archive (fichier venu d'Internet). Elle doit suivre les fichiers
-/// extraits, sinon une app téléchargée échapperait à Gatekeeper.
+/// Marque de l'archive venue d'Internet : quarantaine de macOS, « Mark of the Web » de Windows.
+/// Elle doit suivre les fichiers extraits, sinon un programme téléchargé échapperait à Gatekeeper
+/// ou à SmartScreen.
 pub fn quarantine_of(path: &Path) -> Option<Vec<u8>> {
     #[cfg(target_os = "macos")]
     {
         xattr::get(path, "com.apple.quarantine").ok().flatten()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        // Un flux de cette taille n'a rien de normal ; on n'en lit que le début.
+        let mut mark = Vec::new();
+        File::open(zone_stream(path)).ok()?.take(4096).read_to_end(&mut mark).ok()?;
+        (!mark.is_empty()).then_some(mark)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = path;
         None
     }
 }
 
+#[cfg(windows)]
+fn zone_stream(path: &Path) -> PathBuf {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    stream.into()
+}
+
 pub fn set_quarantine(path: &Path, value: &[u8]) {
     #[cfg(target_os = "macos")]
     let _ = xattr::set(path, "com.apple.quarantine", value);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    if path.is_file() {
+        let _ = fs::write(zone_stream(path), value);
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (path, value);
 }
 
@@ -137,6 +255,18 @@ pub fn physical_memory() -> u64 {
             unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
         if pages > 0 && size > 0 {
             return pages as u64 * size as u64;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: une structure d'entiers, dont la taille est donnée comme demandé.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+            if GlobalMemoryStatusEx(&mut status) != 0 {
+                return status.ullTotalPhys;
+            }
         }
     }
     8 << 30
@@ -205,5 +335,51 @@ impl Seek for SharedFile {
         };
         self.pos = pos.ok_or(io::ErrorKind::InvalidInput)?;
         Ok(self.pos)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_adapted_to_windows() {
+        for (raw, safe) in [
+            ("rapport.pdf", "rapport.pdf"),
+            ("été ❤️.txt", "été ❤️.txt"),
+            ("12:30.log", "12_30.log"),
+            ("a.txt:cache", "a.txt_cache"),
+            ("fin. . ", "fin____"),
+            (".. ", "___"),
+            ("...", "___"),
+            ("nul", "_nul"),
+            ("AUX.c", "_AUX.c"),
+            ("com1.tar.gz", "_com1.tar.gz"),
+            ("com10", "com10"),
+            ("console", "console"),
+            ("a\u{1}b?", "a_b_"),
+        ] {
+            assert_eq!(windows_name(raw), safe, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn rename_never_replaces() {
+        let t = tempfile::TempDir::new().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        assert_eq!(rename_new(&a, &b).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&b).unwrap(), b"b");
+        rename_new(&a, &t.path().join("c")).unwrap();
+        // Au-delà de la limite historique de 260 caractères.
+        let deep = t.path().join("d".repeat(120)).join("e".repeat(120));
+        fs::create_dir_all(&deep).unwrap();
+        rename_new(&b, &deep.join("f".repeat(100))).unwrap();
+    }
+
+    #[test]
+    fn memory_is_measured() {
+        assert!(physical_memory() > 512 << 20);
     }
 }

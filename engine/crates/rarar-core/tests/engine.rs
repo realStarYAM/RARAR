@@ -483,7 +483,7 @@ fn rar_streams_large_files_links_and_modes() {
         ("petit.txt", RarItem::File(b"fin")),
     ]);
     let out = t.path().join("out");
-    let s = extract(&archive, &out, None).unwrap();
+    let done = extract(&archive, &out, None).unwrap();
     assert!(fs::read(out.join("d/big.bin")).unwrap() == big);
     assert_eq!(fs::read_to_string(out.join("petit.txt")).unwrap(), "fin");
     #[cfg(unix)]
@@ -491,9 +491,11 @@ fn rar_streams_large_files_links_and_modes() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(out.join("petit.txt")).unwrap().permissions().mode() & 0o777, 0o640);
         assert_eq!(fs::read_link(out.join("d/lien")).unwrap(), Path::new("big.bin"));
-        assert!(out.join("évasion").symlink_metadata().is_err());
-        assert_eq!(s.skipped, 1);
+        assert_eq!(done.skipped, 1);
     }
+    assert!(out.join("évasion").symlink_metadata().is_err());
+    // Windows écarte aussi l'autre lien si le compte n'a pas le droit d'en créer.
+    assert!((1..=2).contains(&done.skipped));
 }
 
 #[test]
@@ -865,7 +867,116 @@ fn quarantine_follows_extracted_files() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn mark_of_the_web_follows_extracted_files() {
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    let archive = t.path().join("a.zip");
+    create(&inputs, &archive, ArchiveFormat::Zip, None).unwrap();
+    let mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    fs::write(format!("{}:Zone.Identifier", archive.display()), mark).unwrap();
+    let out = t.path().join("out");
+    extract(&archive, &out, None).unwrap();
+    for p in ["projet/log.txt", "projet/vide.txt", "projet/src/main.rs"] {
+        let stream = format!("{}:Zone.Identifier", out.join(p).display());
+        assert_eq!(fs::read_to_string(stream).unwrap(), mark, "{p}");
+    }
+    // La marque ne doit pas changer les dates.
+    assert_same_tree(&inputs[0], &out.join("projet"));
+}
+
+/// Des noms courants sous Linux, dangereux ou impossibles sous Windows.
+#[cfg(windows)]
+#[test]
+fn unusual_names_extract_safely() {
+    let t = TempDir::new().unwrap();
+    let archive = t.path().join("a.zip");
+    let mut zw = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+    let names = ["note.txt:cache", "nul.txt", "fin.", "d /x?.log", "A.txt", "a.txt", "...  /haut.txt"];
+    for name in names {
+        zw.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(name.as_bytes()).unwrap();
+    }
+    zw.finish().unwrap();
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    assert_eq!((done.files_processed, done.skipped), (names.len() as u64, 0));
+    // Lequel des deux « a.txt » reçoit un numéro dépend de l'ordre des threads.
+    let mut found: Vec<_> =
+        fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap().to_lowercase()).collect();
+    found.sort();
+    assert_eq!(found, ["_____", "_nul.txt", "a 2.txt", "a.txt", "d_", "fin_", "note.txt_cache"]);
+    assert_eq!(fs::read_to_string(out.join("d_/x_.log")).unwrap(), "d /x?.log");
+    assert_only(t.path(), &["a.zip", "out"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_locked_file_is_reported() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = TempDir::new().unwrap();
+    let file = t.path().join("ouvert.txt");
+    fs::write(&file, "x").unwrap();
+    let _lock = fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+    for format in [ArchiveFormat::Zip, ArchiveFormat::SevenZ, ArchiveFormat::TarGz] {
+        let e = create(std::slice::from_ref(&file), &t.path().join("a"), format, None).unwrap_err();
+        assert_eq!(e.code(), "in_use", "{e}");
+    }
+    assert_only(t.path(), &["ouvert.txt"]);
+}
+
 // ---------------------------------------------------------------- Compatibilité avec d'autres outils
+
+/// `tar.exe` (libarchive) et .NET, livrés avec Windows 11, lisent nos archives, et nous les leurs.
+#[cfg(windows)]
+#[test]
+fn windows_tools_and_rarar_understand_each_other() {
+    use std::process::Command;
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    let accents = "projet/src/profond/encore/été à Noël ❤️.txt";
+    let ok = |c: &mut Command| {
+        let o = c.output().unwrap();
+        assert!(o.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    };
+    let same = |a: &str, out: &Path| {
+        assert!(fs::read(inputs[0].join(a)).unwrap() == fs::read(out.join("projet").join(a)).unwrap(), "{a} dans {}", out.display());
+    };
+    let bsdtar = r"C:\Windows\System32\tar.exe";
+    // `tar.exe` ne lit que les noms de sa page de code : accents oui, emoji non.
+    let plain = t.path().join("simple/projet");
+    fs::create_dir_all(&plain).unwrap();
+    fs::copy(inputs[0].join("gros.bin"), plain.join("gros.bin")).unwrap();
+    fs::write(plain.join("été.txt"), "accents").unwrap();
+    let zip = t.path().join("nous.zip");
+    create(&inputs, &zip, ArchiveFormat::Zip, None).unwrap();
+    for (format, ext) in [(ArchiveFormat::SevenZ, "7z"), (ArchiveFormat::TarGz, "tar.gz")] {
+        let archive = t.path().join(format!("nous.{ext}"));
+        create(std::slice::from_ref(&plain), &archive, format, None).unwrap();
+        let out = t.path().join(format!("tar {ext}"));
+        fs::create_dir(&out).unwrap();
+        ok(Command::new(bsdtar).arg("-xf").arg(&archive).arg("-C").arg(&out));
+        assert_same_tree(&plain, &out.join("projet"));
+    }
+    let script = format!(
+        "$ErrorActionPreference='Stop'; Expand-Archive '{}' '{}'; Compress-Archive '{}' '{}'",
+        zip.display(), t.path().join("ps").display(), inputs[0].display(), t.path().join("eux.zip").display()
+    );
+    ok(Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]));
+    same("log.txt", &t.path().join("ps"));
+    assert!(t.path().join("ps").join(accents).exists());
+    for ext in ["tar", "tar.gz", "7z"] {
+        ok(Command::new(bsdtar).args(["-a", "-cf", &format!("eux.{ext}"), "projet"]).current_dir(t.path().join("simple")));
+    }
+    for ext in ["zip", "tar", "tar.gz", "7z"] {
+        let out = t.path().join(format!("de {ext}"));
+        let from = if ext == "zip" { t.path().to_path_buf() } else { t.path().join("simple") };
+        extract(&from.join(format!("eux.{ext}")), &out, None).unwrap();
+        same("gros.bin", &out);
+        assert!(out.join(if ext == "zip" { accents } else { "projet/été.txt" }).exists(), "{ext}");
+    }
+}
 
 /// Les archives doivent s'ouvrir ailleurs que dans RARAR.
 #[cfg(target_os = "macos")]
