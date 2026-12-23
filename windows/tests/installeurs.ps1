@@ -1,14 +1,16 @@
 ﻿<#
     Installe, contrôle, met à jour et désinstalle les vrais paquets de dist.
-    -Machine  machine d'essai, en administrateur : ouvre aussi l'app depuis le menu, et essaie le MSIX.
-              Tout, sauf l'ajout du MSIX, se fait en utilisateur ordinaire (voir sans-administrateur.ps1).
+    -Machine  machine de GitHub : ouvre aussi l'app depuis le menu, et essaie le MSIX. L'installateur est essayé
+              par un compte ordinaire, le MSIX par le compte administrateur qui l'ajoute (voir session-ordinaire.ps1).
     -Etape    réservé au script lui-même.
 #>
 param([ValidateSet('x64', 'arm64')][string]$Arch = 'x64', [switch]$Machine, [ValidateSet('', 'exe', 'msix')][string]$Etape = '')
 $ErrorActionPreference = 'Stop'
 if ($Machine -and !$Etape) {
+    try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
     function Etape($nom) {
-        powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\sans-administrateur.ps1" $PSCommandPath -Arch $Arch -Machine -Etape $nom
+        $qui = @(if ($nom -eq 'msix') { '-Administrateur' })
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\session-ordinaire.ps1" @qui $PSCommandPath -Arch $Arch -Machine -Etape $nom
         if ($LASTEXITCODE -ne 0) { throw "Essais $nom : échec ($LASTEXITCODE)" }
     }
     $echecs = @()
@@ -34,7 +36,7 @@ function Constat($menu) {
     $dll = (Get-ItemProperty "HKCU:\Software\Classes\CLSID\$classe\InprocServer32" -ErrorAction Ignore).'(default)'
     $charge = try { $o = [Activator]::CreateInstance([Type]::GetTypeFromCLSID([guid]$classe)); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($o); 'oui' } catch { "non, $($_.Exception.GetBaseException().Message)" }
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
-    "`n  Menu lu : $($menu -join ' | ')`n  DLL inscrite : $dll (présente : $($dll -and (Test-Path $dll)))`n  DLL chargée : $charge`n  Administrateur : $admin, processus $env:PROCESSOR_ARCHITECTURE"
+    "`n  Menu lu : $($menu -join ' | ')`n  DLL inscrite : $dll (présente : $($dll -and (Test-Path $dll)))`n  DLL chargée : $charge`n  Administrateur : $admin, processus $env:PROCESSOR_ARCHITECTURE, compte $env:USERNAME"
 }
 function Executer($exe, $arguments) {
     $p = Start-Process $exe -ArgumentList $arguments -PassThru
@@ -161,7 +163,7 @@ try {
 }
 catch { if (Test-Path "$travail\setup.log") { Get-Content "$travail\setup.log" -Tail 25 }; throw }
 finally {
-    if ($Machine) { Get-Process RARAR -ErrorAction Ignore | Stop-Process }
+    if ($Machine) { Get-Process RARAR -ErrorAction Ignore | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId | Stop-Process }
     if ((Test-Path $fiche) -and $lieu) { Start-Process "$lieu\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
     Remove-Item $travail -Recurse -Force -ErrorAction Ignore
 }

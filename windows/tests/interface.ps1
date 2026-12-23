@@ -108,7 +108,7 @@ function Constat {
     $vus = (Racine).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try { if ($_.Current.Name) { "$($_.Current.ControlType.ProgrammaticName.Split('.')[1]) « $($_.Current.Name) »" } } catch { } } | Select-Object -Unique -First 60
     $journal = Get-Content "$app2\Réglages\erreur.txt" -Raw -Encoding utf8 -ErrorAction Ignore
     $devant = [Fenetre]::GetForegroundWindow() -eq $script:p.MainWindowHandle
-    "`n  Visible : $($vus -join ', ')`n  Journal : $journal`n  Administrateur : $admin, au premier plan : $devant$(if ($admin) { '. WinUI refuse le glisser-déposer en administrateur : voir sans-administrateur.ps1' })"
+    "`n  Visible : $($vus -join ', ')`n  Journal : $journal`n  Administrateur : $admin, au premier plan : $devant$(if ($admin) { '. WinUI refuse le glisser-déposer en administrateur : voir session-ordinaire.ps1' })"
 }
 function Absent($nom, $secondes = 10) {
     $fin = (Get-Date).AddSeconds($secondes)
