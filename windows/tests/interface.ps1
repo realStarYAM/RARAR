@@ -92,7 +92,15 @@ function Attendre($nom, $type, $secondes = 15) {
         Start-Sleep -Milliseconds 150
     }
     Photo 'echec'
-    throw "Introuvable dans la fenêtre : $nom"
+    throw "Introuvable dans la fenêtre : $nom$(Constat)"
+}
+# Ce qu'il faut pour comprendre un échec à distance, sans la capture.
+function Constat {
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+    $vus = (Racine).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try { if ($_.Current.Name) { "$($_.Current.ControlType.ProgrammaticName.Split('.')[1]) « $($_.Current.Name) »" } } catch { } } | Select-Object -Unique -First 60
+    $journal = Get-Content "$app2\Réglages\erreur.txt" -Raw -Encoding utf8 -ErrorAction Ignore
+    $devant = [Fenetre]::GetForegroundWindow() -eq $script:p.MainWindowHandle
+    "`n  Visible : $($vus -join ', ')`n  Journal : $journal`n  Administrateur : $admin, au premier plan : $devant$(if ($admin) { '. WinUI refuse le glisser-déposer en administrateur : voir sans-administrateur.ps1' })"
 }
 function Absent($nom, $secondes = 10) {
     $fin = (Get-Date).AddSeconds($secondes)
@@ -188,7 +196,7 @@ try {
                 Ecrire 'Rechercher' 'lisez'; $r = (Attendre 'lisez-moi.txt*' 'ListItem').Current.BoundingRectangle
                 [Quai]::Glisser([int]($r.X + 80), [int]($r.Y + $r.Height / 2), $quai.Milieu.X, $quai.Milieu.Y)
                 for ($i = 0; $i -lt 50 -and !$quai.Recu; $i++) { Start-Sleep -Milliseconds 100 }
-                Exiger ($quai.Recu -like 'lisez-moi.txt|Bonjour à tous*') "Reçu : $($quai.Recu). Formats vus : $($quai.Vu)"
+                Exiger ($quai.Recu -like 'lisez-moi.txt|Bonjour à tous*') "Reçu : $($quai.Recu). Formats vus : $($quai.Vu)$(Constat)"
             } finally { $quai.Finir() }
         }
         Verifier 'déposer un fichier dans RARAR' {

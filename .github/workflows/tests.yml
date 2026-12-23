@@ -119,7 +119,7 @@ jobs:
       - name: Essayer la fenêtre de la version portable
         if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
         run: >
-          powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/interface.ps1 -Saisie
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/sans-administrateur.ps1 windows/tests/interface.ps1 -Saisie
           -App windows/dist/${{ matrix.arch }}/portable/RARAR
           -Outil engine/target/${{ matrix.cible }}/release/rarar.exe -Sortie captures 2>&1 | tee interface.log
       - name: Résumé de l'échec

@@ -1,9 +1,24 @@
 ﻿<#
     Installe, contrôle, met à jour et désinstalle les vrais paquets de dist.
-    -Machine  machine d'essai : ouvre aussi l'app depuis le menu, et essaie le MSIX (administrateur).
+    -Machine  machine d'essai, en administrateur : ouvre aussi l'app depuis le menu, et essaie le MSIX.
+              Tout, sauf l'ajout du MSIX, se fait en utilisateur ordinaire (voir sans-administrateur.ps1).
+    -Etape    réservé au script lui-même.
 #>
-param([ValidateSet('x64', 'arm64')][string]$Arch = 'x64', [switch]$Machine)
+param([ValidateSet('x64', 'arm64')][string]$Arch = 'x64', [switch]$Machine, [ValidateSet('', 'exe', 'msix')][string]$Etape = '')
 $ErrorActionPreference = 'Stop'
+if ($Machine -and !$Etape) {
+    function Etape($nom) {
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\sans-administrateur.ps1" $PSCommandPath -Arch $Arch -Machine -Etape $nom
+        if ($LASTEXITCODE -ne 0) { throw "Essais $nom : échec ($LASTEXITCODE)" }
+    }
+    $echecs = @()
+    try { Etape 'exe' } catch { $echecs += "$_" }
+    try { Add-AppxPackage "$PSScriptRoot\..\..\dist\RARAR-Windows-$Arch.msix" -AllowUnsigned; Etape 'msix' }
+    catch { $echecs += "$_" }
+    finally { Get-AppxPackage RodrigueAdel.RARAR | Remove-AppxPackage }
+    if ($echecs) { throw ($echecs -join ' ; ') }
+    return
+}
 $depot = Split-Path (Split-Path $PSScriptRoot); $dist = "$depot\dist"
 $classe = '{7E0B8C52-3D7A-4B7E-9C1F-52A4E1D0A7A2}'
 $fiche = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B5F0C6E2-6E0B-4F0B-9B7E-5D2F7C0A4E11}_is1'
@@ -14,6 +29,13 @@ New-Item -ItemType Directory -Force "$travail\dossier" | Out-Null
 $total = 0
 function Verifier($quoi, [scriptblock]$test) { & $test; $script:total++; "  ok  $quoi" }
 function Exiger($vrai, $sinon) { if (!$vrai) { throw $sinon } }
+# Ce qu'il faut pour comprendre à distance un menu absent.
+function Constat($menu) {
+    $dll = (Get-ItemProperty "HKCU:\Software\Classes\CLSID\$classe\InprocServer32" -ErrorAction Ignore).'(default)'
+    $charge = try { $o = [Activator]::CreateInstance([Type]::GetTypeFromCLSID([guid]$classe)); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($o); 'oui' } catch { "non, $($_.Exception.GetBaseException().Message)" }
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+    "`n  Menu lu : $($menu -join ' | ')`n  DLL inscrite : $dll (présente : $($dll -and (Test-Path $dll)))`n  DLL chargée : $charge`n  Administrateur : $admin, processus $env:PROCESSOR_ARCHITECTURE"
+}
 function Executer($exe, $arguments) {
     $p = Start-Process $exe -ArgumentList $arguments -PassThru
     if (!$p.WaitForExit(180000)) { $p.Kill(); throw "$exe ne finit pas" }
@@ -72,6 +94,7 @@ public static class MenuContextuel {
 '@
 
 try {
+  if ($Etape -ne 'msix') {
     'texte' | Set-Content "$travail\note.txt"; Compress-Archive "$travail\note.txt" "$travail\essai.zip"
     $setup = "$dist\RARAR-Windows-$Arch-Setup.exe"; $silence = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$travail\setup.log`""
     Verifier 'empreintes SHA-256' {
@@ -88,10 +111,10 @@ try {
     }
     Verifier "menu de l'Explorateur sur une archive, un fichier et un dossier" {
         $archive = [MenuContextuel]::De("$travail\essai.zip", $null)
-        foreach ($n in 'Ouvrir avec RARAR', 'Extraire ici', 'Vérifier', 'Compresser en « essai.7z »') { Exiger ($archive -contains "RARAR > $n") "Absent du menu : $n" }
+        foreach ($n in 'Ouvrir avec RARAR', 'Extraire ici', 'Vérifier', 'Compresser en « essai.7z »') { Exiger ($archive -contains "RARAR > $n") "Absent du menu : $n $(Constat $archive)" }
         foreach ($c in "$travail\note.txt", "$travail\dossier") {
             $menu = [MenuContextuel]::De($c, $null)
-            Exiger ($menu -contains 'RARAR > Compresser avec des options…') "Menu absent pour $c"
+            Exiger ($menu -contains 'RARAR > Compresser avec des options…') "Menu absent pour $c $(Constat $menu)"
             Exiger ($menu -notcontains 'RARAR > Extraire ici') "Extraction proposée pour $c"
         }
     }
@@ -121,9 +144,9 @@ try {
         & "$env:SystemRoot\System32\tar.exe" -xf "$dist\RARAR-Windows-$Arch-Portable.zip" -C $travail; Exiger ($LASTEXITCODE -eq 0) 'Extraction refusée'
         Exiger ((Test-Path "$travail\RARAR\RARAR.exe") -and (Test-Path "$travail\RARAR\RARAR.portable")) 'Contenu inattendu'
     }
-    if ($Machine) {
+  }
+    if ($Etape -eq 'msix') {
         Verifier 'MSIX : installation, lancement et menu' {
-            Add-AppxPackage "$dist\RARAR-Windows-$Arch.msix" -AllowUnsigned
             $paquet = Get-AppxPackage RodrigueAdel.RARAR; Exiger $paquet 'Paquet absent'
             Start-Process "shell:AppsFolder\$($paquet.PackageFamilyName)!RARAR"
             for ($i = 0; $i -lt 100 -and !($p = Get-Process RARAR -ErrorAction Ignore | Where-Object MainWindowHandle -ne 0); $i++) { Start-Sleep -Milliseconds 200 }
@@ -138,7 +161,7 @@ try {
 }
 catch { if (Test-Path "$travail\setup.log") { Get-Content "$travail\setup.log" -Tail 25 }; throw }
 finally {
-    if ($Machine) { Get-Process RARAR -ErrorAction Ignore | Stop-Process; Get-AppxPackage RodrigueAdel.RARAR | Remove-AppxPackage }
+    if ($Machine) { Get-Process RARAR -ErrorAction Ignore | Stop-Process }
     if ((Test-Path $fiche) -and $lieu) { Start-Process "$lieu\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
     Remove-Item $travail -Recurse -Force -ErrorAction Ignore
 }
