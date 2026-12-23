@@ -79,8 +79,7 @@
   </PropertyGroup>
   <!-- Compile le moteur commun avant l'app, comme le fait le projet Xcode. -->
   <Target Name="BuildEngine" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Exec Command="set &quot;PATH=%25USERPROFILE%25\.cargo\bin%3B%25PATH%25&quot; &amp;&amp; cargo build --release --locked -p rarar-ffi -p rarar-shell -p rarar-cli --target $(RustTarget)"
-          WorkingDirectory="$(MSBuildThisFileDirectory)..\..\engine" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\moteur.ps1&quot; -Cible $(RustTarget)" />
   </Target>
   <ItemGroup>
     <Content Include="$(RustOutput)rarar_ffi.dll" Link="rarar_ffi.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />

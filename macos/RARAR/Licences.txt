@@ -20,10 +20,13 @@ Changements principaux :
 - création de 7z sur tous les cœurs, niveaux de compression respectés, noms chiffrés ;
 - RAR lu au fil de l'eau, avec progression, au lieu d'être chargé entier en mémoire ;
 - annulation et pause dans tous les formats, sans fichier incomplet laissé derrière ;
-- liens, permissions et dates conservés ; attribut de quarantaine de macOS transmis ;
+- liens, permissions et dates conservés ; attribut de quarantaine de macOS et marque
+  « téléchargé depuis Internet » de Windows transmis ;
 - lecture des GZ en plusieurs parties, ZIP64, dates exactes ;
 - structures de la bibliothèque UnRAR corrigées (voir engine/crates/rarar-core/src/formats/rar_sys.rs) ;
-- interface macOS entièrement nouvelle, en SwiftUI. L'interface de RustyRAR n'est pas reprise.
+- noms de fichiers interdits sous Windows adaptés, liens sortants refusés sur les deux systèmes ;
+- interfaces entièrement nouvelles : SwiftUI sur macOS, WinUI 3 sur Windows. L'interface de RustyRAR
+  n'est pas reprise.
 
 UNRAR
 
@@ -38,6 +41,13 @@ interdit de s'en servir pour recréer l'algorithme de compression RAR, qui est p
 > if license is not available, and in source code comments of resulting package.
 
 C'est pourquoi RARAR ouvre les RAR mais n'en crée pas.
+
+APP WINDOWS
+
+L'app Windows embarque .NET (licence MIT) ainsi que le Windows App SDK et WinUI, © Microsoft
+Corporation, distribués selon la licence de ces paquets. Leurs textes complets figurent dans
+l'app : Réglages > Licences et crédits. L'installateur est fabriqué avec Inno Setup, © Jordan
+Russell et Martijn Laan.
 
 ==============================================================================
 

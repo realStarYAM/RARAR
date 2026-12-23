@@ -13,12 +13,18 @@ internal static partial class SingleInstance
         $"{Environment.UserDomainName}\\{Environment.UserName}|{System.Diagnostics.Process.GetCurrentProcess().SessionId}|{Preferences.Folder}")))[..16];
 
     private static Mutex? mutex;
+    // Nom fixe, lu par le désinstallateur (windows/installateur.iss).
+    private static Mutex? open;
 
     /// <summary>Vrai si une instance déjà ouverte a pris la demande.</summary>
     public static bool Forward(LaunchRequest request)
     {
         mutex = new Mutex(true, @"Local\" + Name, out var first);
-        if (first) return false;
+        if (first)
+        {
+            if (!Preferences.IsPortable) open = new Mutex(false, @"Local\RARAR-Ouverte");
+            return false;
+        }
         try
         {
             using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
