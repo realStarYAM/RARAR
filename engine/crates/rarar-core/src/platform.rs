@@ -99,8 +99,9 @@ pub fn disk_path(root: &Path, entry: &str) -> PathBuf {
 /// `disk_path`, sinon un lien vers `aux.txt` ne mènerait pas au fichier `_aux.txt`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_link_target(target: &str) -> String {
-    let adapt = |s: &str| if matches!(s, "." | "..") { s.to_owned() } else { windows_name(s) };
-    target.split('/').filter(|s| !s.is_empty()).map(adapt).collect::<Vec<_>>().join("\\")
+    let adapt = |s: &str| if s == ".." { s.to_owned() } else { windows_name(s) };
+    let parts: Vec<_> = target.split('/').filter(|s| !matches!(*s, "" | ".")).map(adapt).collect();
+    if parts.is_empty() { ".".into() } else { parts.join("\\") }
 }
 
 /// Nom de fichier accepté par Windows, le plus proche possible de `segment`.
@@ -377,9 +378,10 @@ mod tests {
         for (raw, safe) in [
             ("aux.txt", "_aux.txt"),
             ("../nul.d/a:b?.txt", r"..\_nul.d\a_b_.txt"),
-            ("./d//été.txt", r".\d\été.txt"),
+            ("./d//été.txt", r"d\été.txt"),
             ("d/", "d"),
             ("..", ".."),
+            ("./", "."),
             ("x/... /y", r"x\____\y"),
         ] {
             assert_eq!(windows_link_target(raw), safe, "{raw:?}");

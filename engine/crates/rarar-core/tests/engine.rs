@@ -930,6 +930,20 @@ fn blocks_escapes_through_windows_links() {
     }
 }
 
+/// Tout ce que contient un dossier, avec la cible des liens, pour comprendre un échec à distance.
+fn tree(dir: &Path) -> String {
+    let mut lines = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        match fs::read_link(&entry) {
+            Ok(target) => lines.push(format!("{} -> {}", entry.display(), target.display())),
+            Err(_) if entry.is_dir() => lines.push(tree(&entry)),
+            Err(_) => lines.push(entry.display().to_string()),
+        }
+    }
+    lines.sort();
+    lines.join("\n")
+}
+
 /// Un lien doit mener au fichier extrait, même quand Windows oblige à renommer celui-ci.
 #[test]
 fn links_follow_adapted_names() {
@@ -966,20 +980,32 @@ fn links_follow_adapted_names() {
         assert_eq!(done.skipped, 5);
         return;
     }
-    assert_eq!(done.skipped, 0);
+    let found = tree(&out);
+    assert_eq!(done.skipped, 0, "{found}");
+    // Le lien porte lui aussi un nom adapté : `nul.d/retour` se trouve dans `_nul.d` sous Windows.
+    let expected: &[&str] = if cfg!(windows) {
+        &["_aux.txt", "_con/x_", "_nul.d/a_b_.txt"]
+    } else {
+        &["aux.txt", "con/x.", "nul.d/a:b?.txt"]
+    };
+    for path in expected {
+        assert!(out.join(path).is_file(), "{path} absent :\n{found}");
+    }
     for (name, target, content) in links {
+        let link = rarar_core::platform::disk_path(&out, name);
+        let read = fs::read_to_string(&link);
         if content.is_empty() {
             // Cible absente de l'archive : le lien existe, sans mener nulle part.
-            assert!(out.join(name).symlink_metadata().unwrap().is_symlink());
-            assert!(!out.join(name).exists(), "{name}");
+            assert!(link.symlink_metadata().is_ok_and(|m| m.is_symlink()), "{name} :\n{found}");
+            assert!(read.is_err(), "{name} :\n{found}");
         } else {
-            assert_eq!(fs::read_to_string(out.join(name)).unwrap(), content, "{name} vers {target}");
+            assert_eq!(read.ok().as_deref(), Some(content), "{name} vers {target} :\n{found}");
         }
         if cfg!(unix) {
-            assert_eq!(fs::read_link(out.join(name)).unwrap(), Path::new(target), "cible inchangée");
+            assert_eq!(fs::read_link(&link).unwrap(), Path::new(target), "cible inchangée");
         }
     }
-    assert!(out.join("dossier").is_dir());
+    assert!(out.join("dossier").is_dir(), "{found}");
     assert_eq!(fs::read_dir(out.join("dossier")).unwrap().count(), 2);
 }
 
