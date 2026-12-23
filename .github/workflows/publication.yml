@@ -15,7 +15,7 @@ jobs:
   publier:
     name: Publier
     needs: tests
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
@@ -25,17 +25,11 @@ jobs:
         with:
           name: RARAR.dmg
           path: dist
-      - name: Contrôler la version
+      - name: Contrôler les fichiers
         run: |
-          version=${GITHUB_REF_NAME#v}
-          [ -s "docs/versions/$version.md" ] || { echo "::error::Notes absentes : docs/versions/$version.md"; exit 1; }
-          (cd dist && shasum -a 256 -c RARAR.dmg.sha256)
-          dossier=$(mktemp -d)
-          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$dossier" dist/RARAR.dmg
-          trouvee=$(plutil -extract CFBundleShortVersionString raw "$dossier/RARAR.app/Contents/Info.plist")
-          codesign --verify --deep --strict "$dossier/RARAR.app"
-          hdiutil detach -quiet "$dossier"
-          [ "$trouvee" = "$version" ] || { echo "::error::L’app est en version $trouvee, pas $version"; exit 1; }
+          notes="docs/versions/${GITHUB_REF_NAME#v}.md"
+          [ -s "$notes" ] || { echo "::error::Notes absentes : $notes"; exit 1; }
+          cd dist && sha256sum -c RARAR.dmg.sha256
       - name: Créer la version
         env:
           GH_TOKEN: ${{ github.token }}

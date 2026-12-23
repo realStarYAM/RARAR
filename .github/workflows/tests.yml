@@ -20,34 +20,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Les machines « xcode-27 » sont rares : GitHub annule une tâche restée 15 minutes sans machine.
-  # Une seule tâche en demande une ; le moteur n'a pas besoin d'Xcode 27.
-  moteur:
-    name: Moteur Rust
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            engine/target
-          key: moteur-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-      - name: Trouver Rust (rangé à part par Homebrew)
-        run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
-      - name: Analyse
-        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
-        working-directory: engine
-      - name: Tests
-        run: cargo test --locked 2>&1 | tee ../moteur.log
-        working-directory: engine
-      - name: Résumé de l'échec
-        if: failure()
-        run: .github/resume-erreurs.sh
-
-  app:
-    name: App macOS et RARAR.dmg
+  # Tout tient sur une seule machine : GitHub manque de Mac ARM, et annule une tâche restée
+  # 15 minutes sans en recevoir un.
+  mac:
+    name: Moteur, app et RARAR.dmg
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -57,23 +33,41 @@ jobs:
           path: |
             ~/.cargo/registry
             engine/target
-          key: app-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-      - name: Tests
+          key: mac-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+      - name: Trouver Rust (rangé à part par Homebrew)
+        run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
+      - name: Analyse du moteur
+        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
+        working-directory: engine
+      - name: Tests du moteur
+        run: cargo test --locked 2>&1 | tee ../moteur.log
+        working-directory: engine
+      - name: Tests de l'app
         run: >
           xcodebuild test -project macos/RARAR.xcodeproj -scheme RARAR
           -destination 'platform=macOS,arch=arm64' -derivedDataPath build/tests
           | tee tests.log | grep -E '^(/.*)?(error|warning): |✘|✔|\*\* '
       - name: Construction et contrôle du DMG
         run: ./package.sh 2>&1 | tee paquet.log
+      - name: Contrôler la version à publier
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          dossier=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$dossier" dist/RARAR.dmg
+          trouvee=$(plutil -extract CFBundleShortVersionString raw "$dossier/RARAR.app/Contents/Info.plist")
+          codesign --verify --deep --strict "$dossier/RARAR.app"
+          hdiutil detach -quiet "$dossier"
+          [ "$trouvee" = "$version" ] || { echo "::error::L’app est en version $trouvee, pas $version"; exit 1; }
       - name: Résumé de l'échec
         if: failure()
         run: .github/resume-erreurs.sh
-      - name: Journal complet
+      - name: Journaux complets
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: journal-app
-          path: tests.log
+          name: journaux
+          path: '*.log'
       - uses: actions/upload-artifact@v7
         with:
           name: RARAR.dmg
