@@ -1,0 +1,101 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <RootNamespace>Rarar</RootNamespace>
+    <AssemblyName>RARAR</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+    <!-- Tout est livré avec l'app : rien à installer, ni .NET ni Windows App SDK. -->
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+
+    <!-- La version vient du moteur, pour n'être écrite qu'à un seul endroit. -->
+    <EngineManifest>$(MSBuildThisFileDirectory)..\..\engine\Cargo.toml</EngineManifest>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText($(EngineManifest))), '(?m)^version = "([^"]+)"').Groups[1].Value)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>RARAR</Product>
+    <Company>Rodrigue &amp; Adel</Company>
+    <Copyright>© 2026 Rodrigue &amp; Adel</Copyright>
+    <Description>RARAR</Description>
+    <NeutralLanguage>fr</NeutralLanguage>
+    <ApplicationIcon>Assets\RARAR.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Évite d'inscrire le nom de l'utilisateur du PC dans l'app distribuée. -->
+    <WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Signale les conversions WinRT que la compilation native ne sait pas faire seule. -->
+    <CsWinRTAotWarningLevel>3</CsWinRTAotWarningLevel>
+    <PathMap>$(MSBuildThisFileDirectory)=/rarar/</PathMap>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishAot>true</PublishAot>
+    <DebugType>none</DebugType>
+    <OptimizationPreference>Speed</OptimizationPreference>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinUI seul : le paquet complet ajoute 50 Mo de bibliothèques d'IA et de recherche. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+  </ItemGroup>
+
+  <!-- L'app embarque .NET : on choisit sa version ici, sans dépendre du SDK installé.
+       10.0.12 et avant ont une faille connue (GHSA-p3jp-9v83-76w9). -->
+  <PropertyGroup>
+    <DotNetEmbarque>10.0.16</DotNetEmbarque>
+  </PropertyGroup>
+  <Target Name="ChooseRuntime" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownILCompilerPack Condition="'%(TargetFramework)' == 'net10.0'">
+        <ILCompilerPackVersion>$(DotNetEmbarque)</ILCompilerPackVersion>
+      </KnownILCompilerPack>
+      <KnownFrameworkReference Condition="'%(TargetFramework)' == 'net10.0' and '%(Identity)' == 'Microsoft.NETCore.App'">
+        <LatestRuntimeFrameworkVersion>$(DotNetEmbarque)</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+      <KnownRuntimePack Condition="'%(TargetFramework)' == 'net10.0' and '%(Identity)' == 'Microsoft.NETCore.App'">
+        <LatestRuntimeFrameworkVersion>$(DotNetEmbarque)</LatestRuntimeFrameworkVersion>
+      </KnownRuntimePack>
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup>
+    <RustTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RustTarget>
+    <RustTarget Condition="'$(RuntimeIdentifier)' != 'win-arm64'">x86_64-pc-windows-msvc</RustTarget>
+    <RustOutput>$(MSBuildThisFileDirectory)..\..\engine\target\$(RustTarget)\release\</RustOutput>
+  </PropertyGroup>
+  <!-- Compile le moteur commun avant l'app, comme le fait le projet Xcode. -->
+  <Target Name="BuildEngine" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="set &quot;PATH=%25USERPROFILE%25\.cargo\bin%3B%25PATH%25&quot; &amp;&amp; cargo build --release --locked -p rarar-ffi -p rarar-shell -p rarar-cli --target $(RustTarget)"
+          WorkingDirectory="$(MSBuildThisFileDirectory)..\..\engine" />
+  </Target>
+  <ItemGroup>
+    <Content Include="$(RustOutput)rarar_ffi.dll" Link="rarar_ffi.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <Content Include="$(RustOutput)rarar_shell.dll" Link="rarar_shell.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <Content Include="Assets\Logo.png;Assets\RARAR.ico;Licences.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- La publication oublie nos écrans compilés, et garde des métadonnées qui ne servent qu'à compiler.
+       Des textes de WinUI, on garde le français et l'anglais. -->
+  <Target Name="CleanPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ScreenFile Include="$(OutDir)**\*.xbf;$(OutDir)RARAR.pri" Exclude="$(OutDir)native\**;$(OutDir)publish\**;$(OutDir)Microsoft*\**" />
+      <ResolvedFileToPublish Include="@(ScreenFile)" RelativePath="%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.winmd'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.mui' and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(RelativePath)', '^(fr|en)-', RegexOptions.IgnoreCase))" />
+    </ItemGroup>
+  </Target>
+</Project>

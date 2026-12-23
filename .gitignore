@@ -1,7 +1,21 @@
+# Systèmes et éditeurs
 .DS_Store
-/engine/target/
-/build/
-/dist/
+Thumbs.db
+.vs/
+*.user
 xcuserdata/
 *.xcuserstate
+
+# Fichiers fabriqués
+target/
+/build/
 /macos/build/
+/dist/
+/windows/dist/
+/windows/**/bin/
+/windows/**/obj/
+AppPackages/
+BundleArtifacts/
+*.msix
+*.pdb
+*.binlog
