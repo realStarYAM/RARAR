@@ -175,6 +175,14 @@ public sealed partial class MainWindow : Window, IAppWindow
     /// <summary>Des fichiers, sauf ceux qui viennent de notre propre liste.</summary>
     private static bool Accepts(DataPackageView data) => data.Contains(StandardDataFormats.StorageItems) && !data.Contains(ArchiveView.OwnDrag);
 
+    /// <summary>
+    /// Fichiers qui survolent la fenêtre. Lus dès leur entrée, tant que la source est sûrement là : WinUI
+    /// traite le dépôt après coup.
+    /// </summary>
+    private List<string>? hovering;
+
+    private void OnDragEnter(object sender, DragEventArgs e) => hovering = Accepts(e.DataView) ? DroppedFiles.Read(e.DataView) : null;
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         if (!Accepts(e.DataView)) return;
@@ -183,15 +191,21 @@ public sealed partial class MainWindow : Window, IAppWindow
         (Host.Content as HomeView)?.SetTargeted(true);
     }
 
-    private void OnDragLeave(object sender, DragEventArgs e) => (Host.Content as HomeView)?.SetTargeted(false);
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        hovering = null;
+        (Host.Content as HomeView)?.SetTargeted(false);
+    }
 
     private async void OnDrop(object sender, DragEventArgs e)
     {
         (Host.Content as HomeView)?.SetTargeted(false);
-        if (!Accepts(e.DataView)) return;
-        var paths = DroppedFiles.Read(e.DataView);
+        if (e.DataView.Contains(ArchiveView.OwnDrag)) return;
+        var paths = hovering is { Count: > 0 } known ? known : DroppedFiles.Read(e.DataView);
+        hovering = null;
         if (paths.Count == 0)
         {
+            if (!Accepts(e.DataView)) { Journal.Write(new IOException($"Dépôt refusé. Formats : {string.Join(", ", e.DataView.AvailableFormats)}")); return; }
             // Une app moderne peut ne donner que des objets de Windows.
             var deferral = e.GetDeferral();
             try { paths = [.. (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0)]; }

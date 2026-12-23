@@ -62,6 +62,7 @@ public class Quai : Form {
         mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(100); Cursor.Position = avant;
     }
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr apres, int x, int y, int l, int h, uint o);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint f);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
@@ -69,7 +70,11 @@ public class Quai : Form {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int max);
     /* Attend que la souris soit libre et que rien ne couvre le carré. Rend sinon ce qui gêne. */
     public string Degager() {
-        for (int i = 0; i < 100; i++) { if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return null; Thread.Sleep(50); }
+        for (int i = 0; i < 100; i++) {
+            if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return null;
+            /* Sur un petit écran, la fenêtre de RARAR recouvre le carré quand elle passe devant. */
+            SetWindowPos(poignee, (IntPtr)(-1), 0, 0, 0, 0, 0x13); Thread.Sleep(50);
+        }
         string dit = "bouton enfoncé : " + (GetAsyncKeyState(1) < 0) + ", écran " + Screen.PrimaryScreen.Bounds.Size + ", souris " + Cursor.Position;
         foreach (var w in new[] { poignee, WindowFromPoint(Milieu), GetAncestor(WindowFromPoint(Milieu), 2) }) {
             var c = new System.Text.StringBuilder(200); GetClassName(w, c, 200); int id; GetWindowThreadProcessId(w, out id); Rectangle r; GetWindowRect(w, out r);
