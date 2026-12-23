@@ -177,10 +177,13 @@ public sealed partial class ArchiveView : UserControl
                 List<IStorageItem> files = [];
                 foreach (var item in items)
                 {
-                    var file = await ExtractedItems.ExtractAsync(item, path, password).ConfigureAwait(false);
+                    string file;
+                    // Un lien ne donne rien à déposer ; les autres éléments, si.
+                    try { file = await ExtractedItems.ExtractAsync(item, path, password).ConfigureAwait(false); }
+                    catch (EngineException e) when (e.Failure == EngineFailure.NotExtracted) { continue; }
                     files.Add(item.IsFolder ? await StorageFolder.GetFolderFromPathAsync(file) : await StorageFile.GetFileFromPathAsync(file));
                 }
-                request.SetData(files);
+                if (files.Count > 0) request.SetData(files);
             }
             catch (EngineException) { }
             finally { deferral.Complete(); }

@@ -96,6 +96,8 @@ public sealed record Reply<T>(T? Ok, EngineFailure? Error) where T : class;
 public sealed record EngineFailure(string Code, string Message)
 {
     public static readonly EngineFailure Internal = new("other", "internal error");
+    /// <summary>Le moteur a laissé l'élément de côté, ou c'est un lien dont la cible n'est pas avec lui.</summary>
+    public static readonly EngineFailure NotExtracted = new("not_extracted", "the entry was skipped, or is a link");
 
     public bool NeedsPassword => Code is "password_required" or "invalid_password";
 
@@ -113,6 +115,7 @@ public sealed record EngineFailure(string Code, string Message)
         "not_found" => "Ce fichier est introuvable. Il a peut-être été déplacé ou supprimé.",
         "in_use" => "Un autre programme utilise ce fichier. Le fermer, puis réessayer.",
         "already_exists" => "Un élément du même nom existe déjà.",
+        "not_extracted" => "C’est un raccourci vers un autre élément (un lien symbolique). Ouvrir directement cet élément dans l’archive.",
         "io" => "Une erreur de lecture ou d’écriture est survenue.",
         _ => "Une erreur inattendue est survenue.",
     };

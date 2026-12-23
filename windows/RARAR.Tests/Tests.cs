@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.Globalization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rarar.Engine;
@@ -225,6 +226,31 @@ public sealed class Tests
         Assert.IsTrue(File.Exists(Path.Combine(dir, "note.txt")));
         ExtractedItems.RemoveMine();
         Assert.IsFalse(File.Exists(file));
+    }
+
+    /// <summary>Sans droit de créer des liens, le moteur n'extrait rien : l'app s'arrêtait brutalement.</summary>
+    [TestMethod]
+    [DataRow("lien.txt", "cible.txt")]
+    [DataRow("dossier/lien.txt", "../cible.txt")]
+    [DataRow("fuite.txt", "../../ailleurs.txt")]
+    public async Task OpeningALinkExplainsInsteadOfCrashing(string name, string target)
+    {
+        var archive = Path.Combine(folder, "liens.tar");
+        using (var tar = new TarWriter(File.Create(archive)))
+        {
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "cible.txt") { DataStream = new MemoryStream("bonjour"u8.ToArray()) });
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, name) { LinkName = target });
+        }
+        var listing = await RararEngine.ListAsync(archive, null);
+        var tree = new ArchiveTree(listing.Entries);
+        var link = tree.All.Single(i => i.Id == name);
+        Assert.IsTrue(link.IsLink);
+        var failure = await Assert.ThrowsExactlyAsync<EngineException>(() => ExtractedItems.ExtractAsync(link, archive, null));
+        Assert.AreEqual(EngineFailure.NotExtracted, failure.Failure);
+        var window = new FakeWindow();
+        await new AppModel(window, new Preferences()).OpenItemAsync(new(archive, listing, tree, null), link);
+        Assert.HasCount(1, window.Errors);
+        ExtractedItems.RemoveMine();
     }
 
     [TestMethod]

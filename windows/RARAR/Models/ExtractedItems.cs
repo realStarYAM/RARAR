@@ -34,7 +34,7 @@ public static class ExtractedItems
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>Rend l'emplacement de l'élément extrait.</summary>
+    /// <summary>Rend l'emplacement de l'élément extrait. Échoue avec <see cref="EngineFailure.NotExtracted"/> s'il ne donne rien à ouvrir.</summary>
     public static async Task<string> ExtractAsync(ArchiveItem item, string archive, string? password, CancellationToken cancel = default)
     {
         var target = Path.Combine(Mine, Guid.NewGuid().ToString("N"));
@@ -44,7 +44,15 @@ public static class ExtractedItems
             await RararEngine.RunAsync(new ExtractRequest(new(archive, ExtractTarget.Custom(target), password, new[] { item.Id }, !item.IsFolder)), cancel);
             // Le moteur adapte les noms interdits sous Windows. Un seul élément a été demandé : chaque
             // dossier traversé n'en contient donc qu'un, quel que soit son nom.
-            return item.Id.Split('/').Aggregate(target, (folder, _) => Directory.EnumerateFileSystemEntries(folder).Single());
+            var path = target;
+            foreach (var _ in item.Id.Split('/'))
+            {
+                // Vide : Windows refuse souvent de créer un lien symbolique, et le moteur le laisse alors
+                // de côté sans échouer. Quand il est créé, sa cible n'est pas extraite avec lui.
+                path = Directory.EnumerateFileSystemEntries(path).SingleOrDefault() ?? throw EngineFailure.NotExtracted.ToException();
+                if (new FileInfo(path).LinkTarget is not null) throw EngineFailure.NotExtracted.ToException();
+            }
+            return path;
         }
         catch
         {
