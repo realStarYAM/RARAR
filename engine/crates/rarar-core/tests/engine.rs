@@ -631,7 +631,7 @@ fn cancel_before_start() {
 }
 
 #[test]
-fn progress_only_moves_forward_with_a_sane_estimate() {
+fn progress_only_moves_forward_and_always_gives_an_estimate() {
     let t = TempDir::new().unwrap();
     let src = t.path().join("s.bin");
     fs::write(&src, noise(120 << 20, 7)).unwrap();
@@ -648,16 +648,13 @@ fn progress_only_moves_forward_with_a_sane_estimate() {
         exclude_junk: false,
     };
     create_archive(&o, &tracker, &CancelToken::new()).unwrap();
-    let total = tracker.elapsed().as_millis() as f64;
     let seen = seen.lock().unwrap();
     assert!(seen.windows(2).all(|w| w[0].percent <= w[1].percent));
     assert_eq!(seen.last().unwrap().percent, Some(100.0));
-    // À mi-parcours, le temps restant annoncé doit être proche de la réalité.
-    let mid = seen.iter().find(|e| e.percent > Some(50.0)).unwrap();
-    if let Some(eta) = mid.eta_ms {
-        let real = total - mid.elapsed_ms as f64;
-        assert!((eta as f64) < real * 2.0 + 300.0 && eta as f64 > real / 2.0 - 300.0, "{eta} contre {real}");
-    }
+    // La justesse du temps restant est vérifiée dans `progress.rs`, avec une horloge maîtrisée :
+    // ici, elle dépendrait de la charge de la machine.
+    let running = |e: &&ProgressEvent| e.elapsed_ms > 800 && e.bytes_done > 0 && e.percent < Some(100.0);
+    assert!(seen.iter().filter(running).all(|e| e.eta_ms.is_some()));
 }
 
 // ---------------------------------------------------------------- Destination et conflits

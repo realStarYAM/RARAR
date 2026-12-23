@@ -294,3 +294,70 @@ impl<R: Read> Read for TrackedReader<'_, R> {
         Ok(n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Place le début de l'opération dans le passé, au lieu d'attendre pour de vrai.
+    fn started_ago(tracker: &ProgressTracker, secs: u64) {
+        tracker.clock.lock().unwrap().started = Instant::now() - Duration::from_secs(secs);
+    }
+
+    fn assert_near(value: f64, expected: f64) {
+        assert!((value - expected).abs() <= expected * 0.05, "{value} au lieu de {expected}");
+    }
+
+    #[test]
+    fn estimate_follows_the_measured_speed() {
+        let t = ProgressTracker::silent("test");
+        t.set_totals(1, 1000);
+        t.inc_bytes(250);
+        started_ago(&t, 3);
+        let e = t.snapshot();
+        assert_eq!(e.percent, Some(25.0));
+        assert_near(e.speed, 250.0 / 3.0);
+        assert_near(e.eta_ms.unwrap() as f64, 9000.0);
+    }
+
+    #[test]
+    fn estimate_uses_the_recent_speed() {
+        let t = ProgressTracker::silent("test");
+        t.set_totals(1, 3100);
+        // 10 s à 10 octets/s, puis 20 s à 100 octets/s.
+        t.inc_bytes(100);
+        started_ago(&t, 10);
+        t.snapshot();
+        t.inc_bytes(2000);
+        started_ago(&t, 30);
+        let e = t.snapshot();
+        assert_near(e.speed, 100.0);
+        assert_near(e.eta_ms.unwrap() as f64, 10_000.0);
+    }
+
+    #[test]
+    fn pause_does_not_change_the_estimate() {
+        let t = ProgressTracker::silent("test");
+        t.set_totals(1, 1000);
+        t.inc_bytes(250);
+        started_ago(&t, 100);
+        t.clock.lock().unwrap().paused_at = Some(Instant::now() - Duration::from_secs(97));
+        assert!(t.snapshot().paused);
+        t.set_paused(false);
+        let e = t.snapshot();
+        assert!(!e.paused);
+        assert_near(e.elapsed_ms as f64, 3000.0);
+        assert_near(e.eta_ms.unwrap() as f64, 9000.0);
+    }
+
+    #[test]
+    fn no_estimate_without_enough_information() {
+        let t = ProgressTracker::silent("test");
+        t.inc_bytes(250);
+        started_ago(&t, 3);
+        assert_eq!((t.snapshot().percent, t.snapshot().eta_ms), (None, None), "total inconnu");
+        t.set_totals(1, 1000);
+        t.clock.lock().unwrap().started = Instant::now() + Duration::from_secs(60);
+        assert_eq!(t.snapshot().eta_ms, None, "opération à peine commencée");
+    }
+}

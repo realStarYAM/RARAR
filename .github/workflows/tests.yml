@@ -20,9 +20,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Les machines « xcode-27 » sont rares : GitHub annule une tâche restée 15 minutes sans machine.
+  # Une seule tâche en demande une ; le moteur n'a pas besoin d'Xcode 27.
   moteur:
     name: Moteur Rust
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +34,8 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: moteur-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
+      - name: Trouver Rust (rangé à part par Homebrew)
+        run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
       - name: Analyse
         run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
         working-directory: engine
@@ -43,9 +47,9 @@ jobs:
         run: .github/resume-erreurs.sh
 
   app:
-    name: App macOS
+    name: App macOS et RARAR.dmg
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -59,6 +63,8 @@ jobs:
           xcodebuild test -project macos/RARAR.xcodeproj -scheme RARAR
           -destination 'platform=macOS,arch=arm64' -derivedDataPath build/tests
           | tee tests.log | grep -E '^(/.*)?(error|warning): |✘|✔|\*\* '
+      - name: Construction et contrôle du DMG
+        run: ./package.sh 2>&1 | tee paquet.log
       - name: Résumé de l'échec
         if: failure()
         run: .github/resume-erreurs.sh
@@ -68,24 +74,6 @@ jobs:
         with:
           name: journal-app
           path: tests.log
-
-  paquet:
-    name: RARAR.dmg
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            engine/target
-          key: paquet-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
-      - name: Construction et contrôles
-        run: ./package.sh 2>&1 | tee paquet.log
-      - name: Résumé de l'échec
-        if: failure()
-        run: .github/resume-erreurs.sh
       - uses: actions/upload-artifact@v7
         with:
           name: RARAR.dmg
