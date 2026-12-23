@@ -4,7 +4,8 @@
       .\session-ordinaire.ps1 -Administrateur essai.ps1 [...]   avec le compte de la machine
     GitHub exécute tout en administrateur. Or Windows y ignore les menus installés pour un seul utilisateur, et
     WinUI n'y accepte pas le glisser-déposer. Un jeton restreint ne suffit pas : il faut un compte, sa session et
-    son Explorateur, comme sur un vrai PC. La session s'ouvre par le Bureau à distance, de la machine vers elle-même.
+    son Explorateur, comme sur un vrai PC. La session s'ouvre par le Bureau à distance, de la machine vers elle-même,
+    ou sur Windows 11, qui n'admet qu'une session active, par la connexion automatique de la console.
     L'essai passe par une tâche planifiée : il tourne ainsi dans l'architecture du PC, même depuis un terminal émulé.
 #>
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,7 @@ $script = (Resolve-Path $suite[0]).Path; $suite = @($suite | Select-Object -Skip
 $depot = Split-Path (Split-Path $PSScriptRoot); $compte = 'essai'; $echange = 'C:\rarar-session'
 
 function Explorateur { Get-Process explorer -IncludeUserName -ErrorAction Ignore | Where-Object UserName -like "*\$compte" }
+function Attendre-Explorateur($secondes) { for ($i = 0; $i -lt $secondes -and !(Explorateur); $i++) { Start-Sleep 1 }; [bool](Explorateur) }
 function Ouvrir-Session {
     # Au hasard, jamais affiché : il ne sert qu'à ouvrir cette session.
     $clair = 'Aa1!' + [guid]::NewGuid().ToString('N'); $secret = ConvertTo-SecureString $clair -AsPlainText -Force
@@ -31,16 +33,34 @@ function Ouvrir-Session {
     foreach ($r in 'HKCU:', 'HKLM:') { Regler "$r\Software\Microsoft\Terminal Server Client" 'RemoteDesktop_SuppressWhenMinimized' 2 }
     Start-Service TermService
     & "$env:SystemRoot\System32\cmdkey.exe" /generic:TERMSRV/127.0.0.2 "/user:$env:COMPUTERNAME\$compte" "/pass:$clair" | Out-Null
-    # Windows 11 n'admet qu'une session active à la fois : celle de la machine passe en arrière-plan.
-    if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { & "$env:SystemRoot\System32\tsdiscon.exe" (Get-Process -Id $PID).SessionId; Start-Sleep 2 }
-    Start-Process "$env:SystemRoot\System32\mstsc.exe" '/v:127.0.0.2 /w:1600 /h:1000'
-    for ($i = 0; $i -lt 240 -and !(Explorateur); $i++) { Start-Sleep 1 }
+    $notes = @(); $ouverte = $false
+    if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) {
+        # Quitter la session de la machine rouvre la console, où Windows connecte le compte indiqué ici.
+        $connexion = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; $avant = Get-ItemProperty $connexion
+        $notes += "connexion automatique : $($avant.AutoAdminLogon) $($avant.DefaultUserName), forcée : $($avant.ForceAutoLogon)"
+        foreach ($v in @{ AutoAdminLogon = '1'; ForceAutoLogon = '1'; DefaultUserName = $compte; DefaultDomainName = $env:COMPUTERNAME; DefaultPassword = $clair }.GetEnumerator()) { Set-ItemProperty $connexion $v.Key $v.Value -Type String }
+        Remove-ItemProperty $connexion AutoLogonCount -ErrorAction Ignore
+        function Quitter {
+            $ErrorActionPreference = 'Continue'; $n = (Get-Process -Id $PID).SessionId
+            $dit = & "$env:SystemRoot\System32\tsdiscon.exe" $n 2>&1 | Out-String; $c = $LASTEXITCODE; Start-Sleep 3
+            "tsdiscon $n : $c $($dit.Trim())`n$((quser 2>&1 | Out-String).Trim())"
+        }
+        $notes += Quitter; $ouverte = Attendre-Explorateur 90
+        Remove-ItemProperty $connexion DefaultPassword -ErrorAction Ignore
+        foreach ($v in 'AutoAdminLogon', 'ForceAutoLogon') { Set-ItemProperty $connexion $v '0' -Type String }
+        if (!$ouverte) { $notes += Quitter }
+    }
+    if (!$ouverte) {
+        Start-Process "$env:SystemRoot\System32\mstsc.exe" '/v:127.0.0.2 /w:1600 /h:1000'
+        [void](Attendre-Explorateur 240)
+    }
     & "$env:SystemRoot\System32\cmdkey.exe" /delete:TERMSRV/127.0.0.2 | Out-Null
     if (!(Explorateur)) {
         $vues = Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name) « $($_.MainWindowTitle) »" }
-        $journal = 'LocalSessionManager', 'RemoteConnectionManager' | ForEach-Object { Get-WinEvent "Microsoft-Windows-TerminalServices-$_/Operational" -MaxEvents 6 -ErrorAction Ignore } | ForEach-Object { "$($_.Id) $($_.Message -replace '\s+', ' ')" }
-        throw "Session ordinaire introuvable`n  Fenêtres : $($vues -join ', ')`n  Sessions : $((quser 2>&1 | Out-String).Trim())`n  Journal : $($journal -join "`n    ")"
+        $journal = 'LocalSessionManager', 'RemoteConnectionManager' | ForEach-Object { Get-WinEvent "Microsoft-Windows-TerminalServices-$_/Operational" -MaxEvents 60 -ErrorAction Ignore | Where-Object Id -ne 59 | Select-Object -First 12 } | ForEach-Object { "$($_.Id) $($_.Message -replace '\s+', ' ')" }
+        throw "Session ordinaire introuvable`n  Fenêtres : $($vues -join ', ')`n  Sessions : $((& { $ErrorActionPreference = 'Continue'; quser 2>&1 } | Out-String).Trim())`n  Étapes : $($notes -join "`n    ")`n  Journal : $($journal -join "`n    ")"
     }
+    "Session de $compte ouverte. $($notes -join ' ; ')"
     Start-Sleep 10   # Laisse finir le premier démarrage du bureau.
 }
 
