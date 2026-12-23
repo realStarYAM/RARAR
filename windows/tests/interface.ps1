@@ -29,10 +29,12 @@ Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
 using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
 /* Joue le rôle de l'Explorateur : un carré d'où l'on fait glisser un fichier, et où l'on en dépose. */
 public class Quai : Form {
-    public string Fichier; public volatile string Recu, Vu = "rien"; public Point Milieu;
+    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé"; public volatile bool Accepte; public Point Milieu;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
-    protected override void OnMouseDown(MouseEventArgs e) { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
-    protected override void OnDragEnter(DragEventArgs e) { Vu = string.Join(", ", e.Data.GetFormats()) + " " + e.AllowedEffect; e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; }
+    protected override void OnMouseDown(MouseEventArgs e) { Etat = "commencé"; Etat = "terminé : " + DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
+    /* La fenêtre survolée vient de dire si elle accepte : c'est ce que montre le curseur à l'utilisateur. */
+    protected override void OnGiveFeedback(GiveFeedbackEventArgs e) { Accepte = e.Effect != DragDropEffects.None; base.OnGiveFeedback(e); }
+    protected override void OnDragEnter(DragEventArgs e) { Vu = string.Join(", ", e.Data.GetFormats()) + " " + e.AllowedEffect; Accepte = e.Data.GetDataPresent(DataFormats.FileDrop); e.Effect = Accepte ? DragDropEffects.Copy : DragDropEffects.None; }
     protected override void OnDragDrop(DragEventArgs e) {
         var f = e.Data.GetData(DataFormats.FileDrop) as string[];
         Recu = f == null || f.Length == 0 ? "rien" : Path.GetFileName(f[0]) + "|" + (File.Exists(f[0]) ? File.ReadAllText(f[0]) : "absent");
@@ -59,10 +61,12 @@ public class Quai : Form {
         var avant = Cursor.Position; Aller(x, y); Thread.Sleep(100);
         mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(100); Cursor.Position = avant;
     }
-    public static void Glisser(int x1, int y1, int x2, int y2) {
+    /* Comme un utilisateur, ne lâche qu'une fois le dépôt accepté ; après 10 s, lâche quand même, et l'essai échoue. */
+    public void Glisser(int x1, int y1, int x2, int y2, bool attendre) {
         var avant = Cursor.Position;
         Aller(x1, y1); Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
         for (int i = 1; i <= 40; i++) { Aller(x1 + (x2 - x1) * i / 40, y1 + (y2 - y1) * i / 40); Thread.Sleep(20); }
+        for (int i = 0; attendre && i < 200 && !Accepte; i++) { Aller(x2 + i % 2 * 4, y2); Thread.Sleep(50); }
         Thread.Sleep(500); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
     }
 }
@@ -212,17 +216,26 @@ try {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 Ecrire 'Rechercher' 'lisez'; $r = (Attendre 'lisez-moi.txt*' 'ListItem').Current.BoundingRectangle
-                [Quai]::Glisser([int]($r.X + 80), [int]($r.Y + $r.Height / 2), $quai.Milieu.X, $quai.Milieu.Y)
+                $quai.Glisser([int]($r.X + 80), [int]($r.Y + $r.Height / 2), $quai.Milieu.X, $quai.Milieu.Y, $true)
                 for ($i = 0; $i -lt 50 -and !$quai.Recu; $i++) { Start-Sleep -Milliseconds 100 }
                 Exiger ($quai.Recu -like 'lisez-moi.txt|Bonjour à tous*') "Reçu : $($quai.Recu). Formats vus : $($quai.Vu)$(Constat)"
+            } finally { $quai.Finir() }
+        }
+        Verifier 'glisser un fichier de RARAR sur elle-même ne fait rien' {
+            $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
+            try {
+                $r = (Attendre 'lisez-moi.txt*' 'ListItem').Current.BoundingRectangle; $x = [int]($r.X + 80); $y = [int]($r.Y + $r.Height / 2)
+                $quai.Glisser($x, $y, $x + 60, $y + 200, $false); Start-Sleep 1
+                [void](Attendre 'lisez-moi.txt*' 'ListItem'); Exiger (!(Trouver 'Compresser' 'Button')) 'RARAR a accepté son propre fichier'
             } finally { $quai.Finir() }
         }
         Verifier 'déposer un fichier dans RARAR' {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                [Quai]::Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2))
-                [void](Attendre 'Budget.csv' 'ListItem'); [void](Attendre 'Compresser' 'Button')
+                $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
+                try { [void](Attendre 'Budget.csv' 'ListItem') } catch { throw "Glisser $($quai.Etat), accepté : $($quai.Accepte). $_" }
+                [void](Attendre 'Compresser' 'Button')
             } finally { $quai.Finir() }
         }
     }

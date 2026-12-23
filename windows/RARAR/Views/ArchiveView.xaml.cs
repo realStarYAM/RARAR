@@ -23,8 +23,8 @@ public sealed partial class ArchiveView : UserControl
     private readonly AppModel app;
     private int previewRequest;
 
-    /// <summary>Un glisser part de cette liste : la fenêtre ne doit pas le recevoir.</summary>
-    public static bool IsDragging { get; private set; }
+    /// <summary>Marque ce qui part de cette liste. Portée par le glisser lui-même, elle disparaît avec lui.</summary>
+    public const string OwnDrag = "RARAR.Interne";
 
     public ArchiveView(AppModel app, ArchiveModel archive)
     {
@@ -166,9 +166,9 @@ public sealed partial class ArchiveView : UserControl
     {
         var items = e.Items.Cast<ArchiveItem>().ToList();
         if (items.Any(i => i.Encrypted) && Archive.Password is null) { e.Cancel = true; return; }
-        IsDragging = true;
         var (path, password) = (Archive.Path, Archive.Password);
         e.Data.RequestedOperation = DataPackageOperation.Copy;
+        e.Data.SetData(OwnDrag, "");
         e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
         {
             var deferral = request.GetDeferral();
@@ -189,8 +189,6 @@ public sealed partial class ArchiveView : UserControl
             finally { deferral.Complete(); }
         });
     }
-
-    private void OnDragCompleted(ListViewBase sender, DragItemsCompletedEventArgs e) => IsDragging = false;
 
     // ---- Aperçu
 

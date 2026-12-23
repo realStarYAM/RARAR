@@ -172,10 +172,12 @@ public sealed partial class MainWindow : Window, IAppWindow
 
     // ---- Glisser-déposer
 
+    /// <summary>Des fichiers, sauf ceux qui viennent de notre propre liste.</summary>
+    private static bool Accepts(DataPackageView data) => data.Contains(StandardDataFormats.StorageItems) && !data.Contains(ArchiveView.OwnDrag);
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        // Ne pas accepter ce qui vient de notre propre liste.
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems) || ArchiveView.IsDragging) return;
+        if (!Accepts(e.DataView)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = Model.Screen is ComposeScreen ? "Ajouter à l’archive" : "Déposer dans RARAR";
         (Host.Content as HomeView)?.SetTargeted(true);
@@ -186,7 +188,7 @@ public sealed partial class MainWindow : Window, IAppWindow
     private async void OnDrop(object sender, DragEventArgs e)
     {
         (Host.Content as HomeView)?.SetTargeted(false);
-        if (ArchiveView.IsDragging || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!Accepts(e.DataView)) return;
         var deferral = e.GetDeferral();
         List<string> paths;
         try { paths = [.. (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0)]; }
