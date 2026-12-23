@@ -210,10 +210,9 @@ pub fn collect_inputs(inputs: &[PathBuf], exclude_junk: bool) -> Result<Inputs> 
                 true => root.clone(),
                 false => format!("{root}/{}", archive_name(&tail.to_string_lossy())),
             };
-            let meta = entry.metadata().map_err(|e| Error::File {
-                path: path.to_path_buf(),
-                source: e.into(),
-            })?;
+            // `entry.metadata()` reprend sous Windows ce que dit la liste du dossier, parfois en retard sur le
+            // fichier lui-même : sa taille y vaut encore zéro tant qu'un programme le garde ouvert.
+            let meta = fs::symlink_metadata(path).map_err(Error::file(path))?;
             let kind = if meta.is_symlink() {
                 let target = fs::read_link(path).map_err(Error::file(path))?;
                 InputKind::Symlink(archive_separators(&target.to_string_lossy()))

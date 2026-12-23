@@ -683,6 +683,30 @@ fn progress_only_moves_forward_and_always_gives_an_estimate() {
     assert!(seen.iter().filter(running).all(|e| e.eta_ms.is_some()));
 }
 
+/// Juste après l'écriture d'un fichier encore ouvert, la liste d'un dossier Windows donne souvent, pas
+/// toujours, une taille périmée : d'où ces nombreux essais.
+#[test]
+fn keeps_files_still_open_in_another_program() {
+    let t = TempDir::new().unwrap();
+    let content = noise(100_000, 5);
+    let formats = [ArchiveFormat::Zip, ArchiveFormat::SevenZ, ArchiveFormat::Tar];
+    let mut wrong = Vec::new();
+    for i in 0..90 {
+        let folder = t.path().join(format!("projet {i}"));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("autre.bin"), &content).unwrap();
+        let mut open = fs::File::create(folder.join("ouvert.bin")).unwrap();
+        open.write_all(&content).unwrap();
+        let (archive, out) = (t.path().join(format!("{i}.archive")), t.path().join(format!("sortie {i}")));
+        create(&[folder], &archive, formats[i % 3], None).unwrap();
+        extract(&archive, &out, None).unwrap();
+        if fs::read(out.join(format!("projet {i}/ouvert.bin"))).unwrap() != content {
+            wrong.push(i);
+        }
+    }
+    assert!(wrong.is_empty(), "contenu perdu aux essais {wrong:?}");
+}
+
 // ---------------------------------------------------------------- Destination et conflits
 
 #[test]
