@@ -62,7 +62,7 @@
                 <Button x:Name="ModifiedHeader" Grid.Column="3" Tag="Modified" Click="OnSort" Style="{StaticResource ColumnButton}" />
             </Grid>
             <ListView x:Name="List" Grid.Row="2" ItemsSource="{x:Bind Archive.Rows, Mode=OneWay}" SelectionMode="Extended" IsItemClickEnabled="False" Padding="4,4,4,12"
-                      SelectionChanged="OnSelection" DoubleTapped="OnDoubleTapped" KeyDown="OnListKey" CanDragItems="True" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted"
+                      SelectionChanged="OnSelection" DoubleTapped="OnDoubleTapped" PreviewKeyDown="OnListKey" CanDragItems="True" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted"
                       RightTapped="OnRightTapped" AutomationProperties.Name="Contenu de l’archive">
                 <ListView.ItemContainerTransitions><TransitionCollection /></ListView.ItemContainerTransitions>
                 <ListView.ItemContainerStyle>

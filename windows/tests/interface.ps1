@@ -2,10 +2,10 @@
     Essaie la vraie app, fenêtre ouverte, par l'accessibilité de Windows (celle du Narrateur).
     -App      dossier contenant RARAR.exe. Copié à part : les réglages de l'utilisateur ne bougent pas.
     -Sortie   dossier des captures.
-    -Seulement  limite les essais à ceux dont le nom correspond (mise au point).
-    -Clavier  essaie aussi les raccourcis. La fenêtre passe alors au premier plan.
+    -Seulement  limite les essais à ceux dont le nom contient cette expression (mise au point).
+    -Saisie   essaie aussi le clavier et le glisser-déposer : l'essai prend la souris quelques secondes.
 #>
-param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Outil, [string]$Sortie = "$env:TEMP\rarar-captures", [switch]$Clavier, [string]$Seulement = "*")
+param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Outil, [string]$Sortie = "$env:TEMP\rarar-captures", [switch]$Saisie, [string]$Seulement = ".")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type @'
@@ -15,11 +15,52 @@ public static class Fenetre {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Cadre r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr apres, int x, int y, int l, int h, uint o);
+    /* Au-dessus des autres, sans y rester : Windows ne dessine pas une fenêtre entièrement recouverte. */
+    public static void Montrer(IntPtr w) { SetWindowPos(w, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(w, (IntPtr)(-2), 0, 0, 0, 0, 0x13); }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int a, out Cadre r, int taille);
     public struct Cadre { public int G, H, D, B; }
 }
 '@
 [void][Fenetre]::SetProcessDPIAware()
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
+using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
+/* Joue le rôle de l'Explorateur : un carré d'où l'on fait glisser un fichier, et où l'on en dépose. */
+public class Quai : Form {
+    public string Fichier; public volatile string Recu, Vu = "rien"; public Point Milieu;
+    [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+    protected override void OnMouseDown(MouseEventArgs e) { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
+    protected override void OnDragEnter(DragEventArgs e) { Vu = string.Join(", ", e.Data.GetFormats()) + " " + e.AllowedEffect; e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; }
+    protected override void OnDragDrop(DragEventArgs e) {
+        var f = e.Data.GetData(DataFormats.FileDrop) as string[];
+        Recu = f == null || f.Length == 0 ? "rien" : Path.GetFileName(f[0]) + "|" + (File.Exists(f[0]) ? File.ReadAllText(f[0]) : "absent");
+    }
+    public static Quai Ouvrir(string fichier) {
+        Quai q = null; var pret = new ManualResetEvent(false);
+        var t = new Thread(() => {
+            q = new Quai { Fichier = fichier, AllowDrop = true, TopMost = true, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(0, 0, 120, 120), BackColor = Color.SteelBlue };
+            q.Shown += (s, e) => { q.Milieu = new Point(60, 60); pret.Set(); };
+            Application.Run(q);
+        });
+        t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); pret.WaitOne(); return q;
+    }
+    public void Finir() { Invoke((Action)Close); }
+    /* De vrais mouvements de souris : WinUI ignore un curseur simplement déplacé par SetCursorPos. */
+    static void Aller(int x, int y) {
+        var e = Screen.PrimaryScreen.Bounds;
+        mouse_event(0x8001, (int)((x + 0.5) * 65536 / e.Width), (int)((y + 0.5) * 65536 / e.Height), 0, IntPtr.Zero);
+    }
+    public static void Glisser(int x1, int y1, int x2, int y2) {
+        var avant = Cursor.Position;
+        Aller(x1, y1); Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
+        for (int i = 1; i <= 40; i++) { Aller(x1 + (x2 - x1) * i / 40, y1 + (y2 - y1) * i / 40); Thread.Sleep(20); }
+        Thread.Sleep(500); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
+    }
+}
+'@
+$App = (Resolve-Path $App).Path; $Outil = (Resolve-Path $Outil).Path
+New-Item -ItemType Directory -Force $Sortie | Out-Null; $Sortie = (Resolve-Path $Sortie).Path
 $auto = [Windows.Automation.AutomationElement]
 $total = 0
 
@@ -62,12 +103,24 @@ function Cliquer($nom, $type = 'Button') { (Motif (Attendre $nom $type) ([Window
 function Choisir($nom) { (Motif (Attendre $nom 'ListItem') ([Windows.Automation.SelectionItemPattern])).Select() }
 function Ecrire($nom, $texte) { (Motif (Attendre $nom 'Edit') ([Windows.Automation.ValuePattern])).SetValue($texte) }
 function Photo($nom) {
+    $script:p.Refresh(); $w = $script:p.MainWindowHandle; [Fenetre]::Montrer($w)
     Start-Sleep -Milliseconds 400   # Laisse finir les transitions.
-    $script:p.Refresh(); $w = $script:p.MainWindowHandle; $r = New-Object Fenetre+Cadre
+    $r = New-Object Fenetre+Cadre
     if (![Fenetre]::GetWindowRect($w, [ref]$r)) { return }
     $image = New-Object Drawing.Bitmap ($r.D - $r.G), ($r.B - $r.H)
     $dessin = [Drawing.Graphics]::FromImage($image); $dc = $dessin.GetHdc()
-    [void][Fenetre]::PrintWindow($w, $dc, 2); $dessin.ReleaseHdc($dc); $image.Save("$Sortie\$nom.png")
+    [void][Fenetre]::PrintWindow($w, $dc, 2); $dessin.ReleaseHdc($dc)
+    # Sans la bordure invisible qui sert à redimensionner.
+    $v = New-Object Fenetre+Cadre; [void][Fenetre]::DwmGetWindowAttribute($w, 9, [ref]$v, 16)
+    $teintes = @{}
+    for ($x = 40; $x -lt $image.Width - 160; $x += 23) { for ($y = 60; $y -lt $image.Height - 20; $y += 17) { $teintes[$image.GetPixel($x, $y).ToArgb()] = 1 } }
+    if ($nom -ne 'echec') { Exiger ($teintes.Count -gt 3) "La fenêtre est vide sur la capture $nom" }
+    $image.Clone((New-Object Drawing.Rectangle ($v.G - $r.G), ($v.H - $r.H), ($v.D - $v.G), ($v.B - $v.H)), $image.PixelFormat).Save("$Sortie\$nom.png")
+}
+function Devant {
+    # Une autre fenêtre pourrait recevoir la saisie à sa place.
+    [void][Fenetre]::SetForegroundWindow($script:p.MainWindowHandle); Start-Sleep -Milliseconds 400
+    Exiger ([Fenetre]::GetForegroundWindow() -eq $script:p.MainWindowHandle) 'La fenêtre ne passe pas au premier plan'
 }
 function Lancer($arguments) {
     $n = if ($arguments) { Start-Process $exe -ArgumentList $arguments -PassThru } else { Start-Process $exe -PassThru }
@@ -80,7 +133,7 @@ function Lancer($arguments) {
 }
 function Fermer { if ($script:p -and !$script:p.HasExited) { [void]$script:p.CloseMainWindow(); if (!$script:p.WaitForExit(10000)) { throw 'RARAR ne se ferme pas.' } } }
 function Verifier($quoi, [scriptblock]$test) {
-    if ($quoi -notlike $Seulement) { return }
+    if ($quoi -notmatch $Seulement) { return }
     $debut = Get-Date
     & $test
     $script:total++
@@ -119,14 +172,32 @@ try {
         Exiger ((Get-FileHash $copie.FullName).Hash -eq (Get-FileHash "$projet\Notes\lisez-moi.txt").Hash) 'Le fichier extrait diffère'
         Photo 'extraite-clair'; Cliquer 'Fermer'
     }
-    if ($Clavier) {
+    if ($Saisie) {
         Verifier 'navigation au clavier' {
             Ecrire 'Rechercher' ''; Choisir 'Projet été, dossier*'
-            [void][Fenetre]::SetForegroundWindow($script:p.MainWindowHandle); Start-Sleep -Milliseconds 400
-            Exiger ([Fenetre]::GetForegroundWindow() -eq $script:p.MainWindowHandle) 'La fenêtre ne passe pas au premier plan'
+            Devant
             (Attendre 'Projet été, dossier*' 'ListItem').SetFocus()
             [Windows.Forms.SendKeys]::SendWait('{ENTER}'); [void](Attendre 'Budget.csv*' 'ListItem')
             [Windows.Forms.SendKeys]::SendWait('%{UP}'); [void](Attendre 'Projet été, dossier*' 'ListItem')
+        }
+    }
+    if ($Saisie) {
+        Verifier "glisser un fichier de l'archive vers un dossier" {
+            $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
+            try {
+                Ecrire 'Rechercher' 'lisez'; $r = (Attendre 'lisez-moi.txt*' 'ListItem').Current.BoundingRectangle
+                [Quai]::Glisser([int]($r.X + 80), [int]($r.Y + $r.Height / 2), $quai.Milieu.X, $quai.Milieu.Y)
+                for ($i = 0; $i -lt 50 -and !$quai.Recu; $i++) { Start-Sleep -Milliseconds 100 }
+                Exiger ($quai.Recu -like 'lisez-moi.txt|Bonjour à tous*') "Reçu : $($quai.Recu). Formats vus : $($quai.Vu)"
+            } finally { $quai.Finir() }
+        }
+        Verifier 'déposer un fichier dans RARAR' {
+            $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
+            try {
+                $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
+                [Quai]::Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2))
+                [void](Attendre 'Budget.csv' 'ListItem'); [void](Attendre 'Compresser' 'Button')
+            } finally { $quai.Finir() }
         }
     }
     Verifier 'mot de passe faux puis juste' {
