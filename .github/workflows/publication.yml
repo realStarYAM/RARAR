@@ -1,0 +1,45 @@
+# Une étiquette « v1.2.3 » lance les tests, construit l'app et la publie dans GitHub Releases.
+name: Publication
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  publier:
+    name: Publier
+    needs: tests
+    runs-on: xcode-27
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: RARAR.dmg
+          path: dist
+      - name: Contrôler la version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [ -s "docs/versions/$version.md" ] || { echo "::error::Notes absentes : docs/versions/$version.md"; exit 1; }
+          (cd dist && shasum -a 256 -c RARAR.dmg.sha256)
+          dossier=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$dossier" dist/RARAR.dmg
+          trouvee=$(plutil -extract CFBundleShortVersionString raw "$dossier/RARAR.app/Contents/Info.plist")
+          codesign --verify --deep --strict "$dossier/RARAR.app"
+          hdiutil detach -quiet "$dossier"
+          [ "$trouvee" = "$version" ] || { echo "::error::L’app est en version $trouvee, pas $version"; exit 1; }
+      - name: Créer la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/RARAR.dmg dist/RARAR.dmg.sha256
+          --verify-tag --title "RARAR ${GITHUB_REF_NAME#v}"
+          --notes-file "docs/versions/${GITHUB_REF_NAME#v}.md"

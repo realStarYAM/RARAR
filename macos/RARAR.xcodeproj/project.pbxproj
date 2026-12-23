@@ -1,0 +1,81 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		A10000000000000000000001 /* RARAR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RARAR.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000002 /* RARARTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RARARTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000003 /* RARAR */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RARAR; sourceTree = "<group>"; };
+		A10000000000000000000004 /* RARARTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RARARTests; sourceTree = "<group>"; };
+		A10000000000000000000005 /* Config */ = {isa = PBXGroup; children = (A10000000000000000000006 /* Info.plist */, A10000000000000000000007 /* build-engine.sh */); path = Config; sourceTree = "<group>"; };
+		A10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000007 /* build-engine.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-engine.sh"; sourceTree = "<group>"; };
+		A10000000000000000000008 = {isa = PBXGroup; children = (A10000000000000000000003 /* RARAR */, A10000000000000000000004 /* RARARTests */, A10000000000000000000005 /* Config */, A10000000000000000000009 /* Products */); sourceTree = "<group>"; };
+		A10000000000000000000009 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001 /* RARAR.app */, A10000000000000000000002 /* RARARTests.xctest */); name = Products; sourceTree = "<group>"; };
+		A1000000000000000000000A /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000B /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000C /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000D /* Moteur Rust */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Moteur Rust"; outputPaths = ("$(SRCROOT)/../engine/target/aarch64-apple-darwin/release/librarar_ffi.a"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/Config/build-engine.sh\"\n"; };
+		A1000000000000000000000E /* RARAR */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000014;
+			buildPhases = (A1000000000000000000000D /* Moteur Rust */, A1000000000000000000000A /* Sources */, A1000000000000000000000B /* Frameworks */, A1000000000000000000000C /* Resources */);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000003 /* RARAR */);
+			name = RARAR;
+			productName = RARAR;
+			productReference = A10000000000000000000001 /* RARAR.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A1000000000000000000000F /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000010 /* RARARTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000015;
+			buildPhases = (A1000000000000000000000F /* Sources */);
+			buildRules = ();
+			dependencies = (A10000000000000000000011);
+			fileSystemSynchronizedGroups = (A10000000000000000000004 /* RARARTests */);
+			name = RARARTests;
+			productName = RARARTests;
+			productReference = A10000000000000000000002 /* RARARTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A10000000000000000000011 = {isa = PBXTargetDependency; target = A1000000000000000000000E /* RARAR */; targetProxy = A10000000000000000000012; };
+		A10000000000000000000012 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000013 /* Project object */; proxyType = 1; remoteGlobalIDString = A1000000000000000000000E; remoteInfo = RARAR; };
+		A10000000000000000000013 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					A10000000000000000000010 = { TestTargetID = A1000000000000000000000E; };
+				};
+			};
+			buildConfigurationList = A10000000000000000000016;
+			developmentRegion = fr;
+			hasScannedForEncodings = 0;
+			knownRegions = (fr, Base);
+			mainGroup = A10000000000000000000008;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A10000000000000000000009 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A1000000000000000000000E /* RARAR */, A10000000000000000000010 /* RARARTests */);
+		};
+		A10000000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000017, A10000000000000000000018); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000015 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000019, A1000000000000000000001A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000016 = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000001B, A1000000000000000000001C); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000017 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = RARAR; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; COMBINE_HIDPI_IMAGES = YES; ENABLE_HARDENED_RUNTIME = YES; INFOPLIST_FILE = Config/Info.plist; GENERATE_INFOPLIST_FILE = NO; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks"; OTHER_LDFLAGS = ("$(SRCROOT)/../engine/target/aarch64-apple-darwin/release/librarar_ffi.a", "-lc++"); PRODUCT_BUNDLE_IDENTIFIER = fr.rarar.app; PRODUCT_NAME = RARAR; }; name = Debug; };
+		A10000000000000000000018 /* Release */ = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = RARAR; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; COMBINE_HIDPI_IMAGES = YES; ENABLE_HARDENED_RUNTIME = YES; INFOPLIST_FILE = Config/Info.plist; GENERATE_INFOPLIST_FILE = NO; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks"; OTHER_LDFLAGS = ("$(SRCROOT)/../engine/target/aarch64-apple-darwin/release/librarar_ffi.a", "-lc++"); PRODUCT_BUNDLE_IDENTIFIER = fr.rarar.app; PRODUCT_NAME = RARAR; }; name = Release; };
+		A10000000000000000000019 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = fr.rarar.tests; PRODUCT_NAME = RARARTests; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RARAR.app/Contents/MacOS/RARAR"; }; name = Debug; };
+		A1000000000000000000001A /* Release */ = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = fr.rarar.tests; PRODUCT_NAME = RARARTests; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RARAR.app/Contents/MacOS/RARAR"; }; name = Release; };
+		A1000000000000000000001B /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; ARCHS = arm64; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; CURRENT_PROJECT_VERSION = 1; ENABLE_USER_SCRIPT_SANDBOXING = NO; MACOSX_DEPLOYMENT_TARGET = 27.0; MARKETING_VERSION = 1.0.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor; SWIFT_APPROACHABLE_CONCURRENCY = YES; SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../engine/crates/rarar-ffi/include"; SWIFT_EMIT_LOC_STRINGS = NO; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A1000000000000000000001C /* Release */ = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; ARCHS = arm64; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; CURRENT_PROJECT_VERSION = 1; ENABLE_USER_SCRIPT_SANDBOXING = NO; MACOSX_DEPLOYMENT_TARGET = 27.0; MARKETING_VERSION = 1.0.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor; SWIFT_APPROACHABLE_CONCURRENCY = YES; SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../engine/crates/rarar-ffi/include"; SWIFT_EMIT_LOC_STRINGS = NO; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; DEPLOYMENT_POSTPROCESSING = YES; STRIP_STYLE = all; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEAD_CODE_STRIPPING = YES; }; name = Release; };
+	};
+	rootObject = A10000000000000000000013 /* Project object */;
+}

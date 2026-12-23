@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>fr</string>
+	<key>CFBundleLocalizations</key><array><string>fr</string></array>
+	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>RARAR</string>
+	<key>CFBundleDisplayName</key><string>RARAR</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+	<key>LSRequiresNativeExecution</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 Rodrigue &amp; Adel</string>
+	<key>NSDesktopFolderUsageDescription</key><string>RARAR lit et enregistre les archives placées sur le bureau.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>RARAR lit et enregistre les archives placées dans Documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>RARAR lit et enregistre les archives placées dans Téléchargements.</string>
+	<key>NSRemovableVolumesUsageDescription</key><string>RARAR lit et enregistre les archives placées sur ce disque.</string>
+	<key>NSNetworkVolumesUsageDescription</key><string>RARAR lit et enregistre les archives placées sur ce serveur.</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>Archive RAR</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.rarlab.rar-archive</string>
+				<string>org.7-zip.7-zip-archive</string>
+				<string>fr.rarar.zstandard-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>Archive</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.tar-archive</string>
+				<string>org.gnu.gnu-zip-archive</string>
+				<string>org.gnu.gnu-zip-tar-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- Permet de déposer n'importe quoi sur l'icône du Dock, sans jamais s'imposer. -->
+			<key>CFBundleTypeName</key><string>Fichier à compresser</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.data</string>
+				<string>public.folder</string>
+				<string>com.apple.package</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>fr.rarar.zstandard-archive</string>
+			<key>UTTypeDescription</key><string>Archive Zstandard</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.archive</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>zst</string><string>zstd</string><string>tzst</string></array>
+				<key>public.mime-type</key>
+				<array><string>application/zstd</string></array>
+			</dict>
+		</dict>
+	</array>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key><dict><key>default</key><string>Compresser avec RARAR</string></dict>
+			<key>NSMessage</key><string>compressFiles</string>
+			<key>NSPortName</key><string>RARAR</string>
+			<key>NSSendFileTypes</key><array><string>public.item</string></array>
+			<key>NSRequiredContext</key><dict/>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key><dict><key>default</key><string>Extraire avec RARAR</string></dict>
+			<key>NSMessage</key><string>extractArchives</string>
+			<key>NSPortName</key><string>RARAR</string>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>com.rarlab.rar-archive</string>
+				<string>org.7-zip.7-zip-archive</string>
+				<string>public.zip-archive</string>
+				<string>public.tar-archive</string>
+				<string>org.gnu.gnu-zip-archive</string>
+				<string>org.gnu.gnu-zip-tar-archive</string>
+				<string>fr.rarar.zstandard-archive</string>
+			</array>
+			<key>NSRequiredContext</key><dict/>
+		</dict>
+	</array>
+</dict>
+</plist>

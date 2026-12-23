@@ -1,0 +1,4 @@
+module CRarar {
+    header "rarar.h"
+    export *
+}
