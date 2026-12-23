@@ -189,11 +189,20 @@ public sealed partial class MainWindow : Window, IAppWindow
     {
         (Host.Content as HomeView)?.SetTargeted(false);
         if (!Accepts(e.DataView)) return;
-        var deferral = e.GetDeferral();
-        List<string> paths;
-        try { paths = [.. (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0)]; }
-        finally { deferral.Complete(); }
+        var paths = DroppedFiles.Read(e.DataView);
+        if (paths.Count == 0)
+        {
+            // Une app moderne peut ne donner que des objets de Windows.
+            var deferral = e.GetDeferral();
+            try { paths = [.. (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(p => p.Length > 0)]; }
+            finally { deferral.Complete(); }
+        }
         BringToFront();
+        if (paths.Count == 0)
+        {
+            await ShowErrorAsync("Ces éléments n’ont pas pu être lus", "Les enregistrer d’abord dans un dossier, puis les déposer dans RARAR.");
+            return;
+        }
         await Model.ReceiveAsync(paths);
     }
 

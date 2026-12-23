@@ -29,7 +29,7 @@ Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
 using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
 /* Joue le rôle de l'Explorateur : un carré d'où l'on fait glisser un fichier, et où l'on en dépose. */
 public class Quai : Form {
-    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé"; public volatile bool Accepte; public Point Milieu;
+    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé"; public volatile bool Accepte; public Point Milieu; IntPtr poignee;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
     protected override void OnMouseDown(MouseEventArgs e) { Etat = "commencé"; Etat = "terminé : " + DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
     /* La fenêtre survolée vient de dire si elle accepte : c'est ce que montre le curseur à l'utilisateur. */
@@ -43,7 +43,7 @@ public class Quai : Form {
         Quai q = null; var pret = new ManualResetEvent(false);
         var t = new Thread(() => {
             q = new Quai { Fichier = fichier, AllowDrop = true, TopMost = true, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(0, 0, 120, 120), BackColor = Color.SteelBlue };
-            q.Shown += (s, e) => { q.Milieu = new Point(60, 60); pret.Set(); };
+            q.Shown += (s, e) => { q.Milieu = new Point(60, 60); q.poignee = q.Handle; pret.Set(); };
             Application.Run(q);
         });
         t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); pret.WaitOne(); return q;
@@ -60,6 +60,15 @@ public class Quai : Form {
     public static void Cliquer(int x, int y) {
         var avant = Cursor.Position; Aller(x, y); Thread.Sleep(100);
         mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(100); Cursor.Position = avant;
+    }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int max);
+    /* Attend que la souris soit libre et que rien ne couvre le carré. */
+    public void Degager() {
+        for (int i = 0; i < 100; i++) { if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return; Thread.Sleep(50); }
+        var c = new System.Text.StringBuilder(200); GetClassName(WindowFromPoint(Milieu), c, 200);
+        throw new Exception("Carré inaccessible, couvert par « " + c + " », bouton enfoncé : " + (GetAsyncKeyState(1) < 0));
     }
     /* Comme un utilisateur, ne lâche qu'une fois le dépôt accepté ; après 10 s, lâche quand même, et l'essai échoue. */
     public void Glisser(int x1, int y1, int x2, int y2, bool attendre) {
@@ -233,7 +242,7 @@ try {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
+                $quai.Degager(); $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
                 try { [void](Attendre 'Budget.csv' 'ListItem') } catch { throw "Glisser $($quai.Etat), accepté : $($quai.Accepte). $_" }
                 [void](Attendre 'Compresser' 'Button')
             } finally { $quai.Finir() }
