@@ -1,39 +1,54 @@
-# Une étiquette « v1.2.3 » lance les tests, construit l'app et la publie dans GitHub Releases.
+# Une étiquette « v1.2.3 » publie dans GitHub Releases le DMG déjà construit et testé pour ce commit
+# par « Tests ». Rien n'est reconstruit : pas besoin d'attendre un Mac, et le fichier publié est
+# exactement celui qui a été testé. Poser l'étiquette une fois les tests verts.
 name: Publication
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: Étiquette à publier, par exemple v1.0.0
+        required: true
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ETIQUETTE: ${{ inputs.etiquette || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
-  tests:
-    uses: ./.github/workflows/tests.yml
-
   publier:
     name: Publier
-    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
         with:
-          name: RARAR.dmg
-          path: dist
-      - name: Contrôler les fichiers
+          ref: refs/tags/${{ inputs.etiquette || github.ref_name }}
+      - name: Contrôler la version
         run: |
-          notes="docs/versions/${GITHUB_REF_NAME#v}.md"
-          [ -s "$notes" ] || { echo "::error::Notes absentes : $notes"; exit 1; }
+          version=${ETIQUETTE#v}
+          [ -s "docs/versions/$version.md" ] || { echo "::error::Notes absentes : docs/versions/$version.md"; exit 1; }
+          trouvee=$(grep -oE 'MARKETING_VERSION = [^;]+' macos/RARAR.xcodeproj/project.pbxproj | sort -u)
+          [ "$trouvee" = "MARKETING_VERSION = $version" ] || { echo "::error::Le projet indique « $trouvee », pas $version"; exit 1; }
+      - name: Reprendre le DMG testé
+        run: |
+          commit=$(git rev-parse HEAD)
+          essai=$(gh run list --workflow tests.yml --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$essai" ] || { echo "::error::Aucun test réussi pour le commit $commit : attendre qu'ils soient verts, puis relancer"; exit 1; }
+          echo "::notice::DMG repris de l'exécution $essai, commit $commit"
+          gh run download "$essai" --name RARAR.dmg --dir dist
           cd dist && sha256sum -c RARAR.dmg.sha256
       - name: Créer la version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" dist/RARAR.dmg dist/RARAR.dmg.sha256
-          --verify-tag --title "RARAR ${GITHUB_REF_NAME#v}"
-          --notes-file "docs/versions/${GITHUB_REF_NAME#v}.md"
+          gh release create "$ETIQUETTE" dist/RARAR.dmg dist/RARAR.dmg.sha256
+          --verify-tag --title "RARAR ${ETIQUETTE#v}"
+          --notes-file "docs/versions/${ETIQUETTE#v}.md"
