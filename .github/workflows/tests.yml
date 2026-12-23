@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# « bash » active pipefail : un échec avant « | tee » n'est pas masqué.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -28,11 +33,14 @@ jobs:
             engine/target
           key: moteur-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
       - name: Analyse
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
         working-directory: engine
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked 2>&1 | tee ../moteur.log
         working-directory: engine
+      - name: Résumé de l'échec
+        if: failure()
+        run: .github/resume-erreurs.sh
 
   app:
     name: App macOS
@@ -48,10 +56,12 @@ jobs:
           key: app-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
       - name: Tests
         run: >
-          set -o pipefail;
           xcodebuild test -project macos/RARAR.xcodeproj -scheme RARAR
           -destination 'platform=macOS,arch=arm64' -derivedDataPath build/tests
           | tee tests.log | grep -E '^(/.*)?(error|warning): |✘|✔|\*\* '
+      - name: Résumé de l'échec
+        if: failure()
+        run: .github/resume-erreurs.sh
       - name: Journal complet
         if: failure()
         uses: actions/upload-artifact@v7
@@ -72,7 +82,10 @@ jobs:
             engine/target
           key: paquet-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock') }}
       - name: Construction et contrôles
-        run: ./package.sh
+        run: ./package.sh 2>&1 | tee paquet.log
+      - name: Résumé de l'échec
+        if: failure()
+        run: .github/resume-erreurs.sh
       - uses: actions/upload-artifact@v7
         with:
           name: RARAR.dmg
