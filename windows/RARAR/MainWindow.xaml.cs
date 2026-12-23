@@ -181,10 +181,19 @@ public sealed partial class MainWindow : Window, IAppWindow
     /// </summary>
     private List<string>? hovering;
 
-    private void OnDragEnter(object sender, DragEventArgs e) => hovering = Accepts(e.DataView) ? DroppedFiles.Read(e.DataView) : null;
+    private int survols;
+    private void Trace(string quoi, DragEventArgs e) { try { File.AppendAllText(Path.Combine(Preferences.Folder, "releve.txt"), $"{Environment.TickCount64 % 100000} {quoi} [{string.Join(",", e.DataView.AvailableFormats)}] accepte {Accepts(e.DataView)} gardés {hovering?.Count ?? -1} survols {survols}\n"); } catch (Exception x) { Journal.Write(x); } }
+
+    private void OnDragEnter(object sender, DragEventArgs e)
+    {
+        survols = 0;
+        hovering = Accepts(e.DataView) ? DroppedFiles.Read(e.DataView) : null;
+        Trace("ENTRE", e);
+    }
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        survols++;
         if (!Accepts(e.DataView)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = Model.Screen is ComposeScreen ? "Ajouter à l’archive" : "Déposer dans RARAR";
@@ -193,6 +202,7 @@ public sealed partial class MainWindow : Window, IAppWindow
 
     private void OnDragLeave(object sender, DragEventArgs e)
     {
+        Trace("SORT", e);
         hovering = null;
         (Host.Content as HomeView)?.SetTargeted(false);
     }
@@ -200,6 +210,7 @@ public sealed partial class MainWindow : Window, IAppWindow
     private async void OnDrop(object sender, DragEventArgs e)
     {
         (Host.Content as HomeView)?.SetTargeted(false);
+        Trace("DÉPÔT", e);
         if (e.DataView.Contains(ArchiveView.OwnDrag)) return;
         var paths = hovering is { Count: > 0 } known ? known : DroppedFiles.Read(e.DataView);
         hovering = null;

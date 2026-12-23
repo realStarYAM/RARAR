@@ -19,6 +19,7 @@ public static class Fenetre {
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr apres, int x, int y, int l, int h, uint o);
     /* Au-dessus des autres, sans y rester. */
     public static void Montrer(IntPtr w) { SetWindowPos(w, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(w, (IntPtr)(-2), 0, 0, 0, 0, 0x13); }
+    public static bool Reduire(IntPtr w) { return SetWindowPos(w, IntPtr.Zero, 180, 10, 820, 690, 0x14); }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int a, out Cadre r, int taille);
     public struct Cadre { public int G, H, D, B; }
@@ -29,7 +30,7 @@ Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
 using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
 /* Joue le rôle de l'Explorateur : un carré d'où l'on fait glisser un fichier, et où l'on en dépose. */
 public class Quai : Form {
-    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé"; public volatile bool Accepte; public Point Milieu; IntPtr poignee;
+    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé", Cible = "aucune"; public volatile bool Accepte; public Point Milieu; IntPtr poignee;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
     protected override void OnMouseDown(MouseEventArgs e) { Etat = "commencé"; Etat = "terminé : " + DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
     /* La fenêtre survolée vient de dire si elle accepte : c'est ce que montre le curseur à l'utilisateur. */
@@ -68,6 +69,21 @@ public class Quai : Form {
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Rectangle r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int max);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr w, int i);
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, uint c);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    static string Decrire(IntPtr w) {
+        var c = new System.Text.StringBuilder(200); GetClassName(w, c, 200); int id; GetWindowThreadProcessId(w, out id); Rectangle r; GetWindowRect(w, out r);
+        string nom = "?"; try { nom = System.Diagnostics.Process.GetProcessById(id).ProcessName; } catch (Exception) { }
+        return w + " « " + c + " » de " + nom + ", de " + r.X + "," + r.Y + " à " + r.Width + "," + r.Height + ((GetWindowLong(w, -20) & 8) != 0 ? ", toujours visible" : "");
+    }
+    /* Les fenêtres visibles, de la première à la dernière. */
+    public static string Ordre() {
+        string dit = ""; int n = 0;
+        for (var w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero && n < 8; w = GetWindow(w, 2)) if (IsWindowVisible(w)) { dit += "\n    " + Decrire(w); n++; }
+        return dit;
+    }
     /* Attend que la souris soit libre et que rien ne couvre le carré. Rend sinon ce qui gêne. */
     public string Degager() {
         for (int i = 0; i < 100; i++) {
@@ -76,12 +92,7 @@ public class Quai : Form {
             SetWindowPos(poignee, (IntPtr)(-1), 0, 0, 0, 0, 0x13); Thread.Sleep(50);
         }
         string dit = "bouton enfoncé : " + (GetAsyncKeyState(1) < 0) + ", écran " + Screen.PrimaryScreen.Bounds.Size + ", souris " + Cursor.Position;
-        foreach (var w in new[] { poignee, WindowFromPoint(Milieu), GetAncestor(WindowFromPoint(Milieu), 2) }) {
-            var c = new System.Text.StringBuilder(200); GetClassName(w, c, 200); int id; GetWindowThreadProcessId(w, out id); Rectangle r; GetWindowRect(w, out r);
-            string nom = "?"; try { nom = System.Diagnostics.Process.GetProcessById(id).ProcessName; } catch (Exception) { }
-            dit += "\n    " + w + " « " + c + " » de " + nom + ", de " + r.X + "," + r.Y + " à " + r.Width + "," + r.Height;
-        }
-        return dit;
+        return dit + "\n    carré : " + Decrire(poignee) + "\n    dessus : " + Decrire(WindowFromPoint(Milieu)) + "\n  Fenêtres :" + Ordre();
     }
     /* Comme un utilisateur, ne lâche qu'une fois le dépôt accepté ; après 10 s, lâche quand même, et l'essai échoue. */
     public void Glisser(int x1, int y1, int x2, int y2, bool attendre) {
@@ -89,7 +100,7 @@ public class Quai : Form {
         Aller(x1, y1); Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
         for (int i = 1; i <= 40; i++) { Aller(x1 + (x2 - x1) * i / 40, y1 + (y2 - y1) * i / 40); Thread.Sleep(20); }
         for (int i = 0; attendre && i < 200 && !Accepte; i++) { Aller(x2 + i % 2 * 4, y2); Thread.Sleep(50); }
-        Thread.Sleep(500); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
+        Thread.Sleep(500); Cible = Decrire(GetAncestor(WindowFromPoint(Cursor.Position), 2)); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
     }
 }
 '@
@@ -255,9 +266,15 @@ try {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                $gene = $quai.Degager(); Exiger (!$gene) "Carré de départ inaccessible, $gene"
+                $releve = "à l'ouverture :$([Quai]::Ordre())"; $gene = $quai.Degager()
+                if ($gene) {
+                    $releve += "`n  GÊNE $gene"
+                    [void][Fenetre]::Reduire($script:p.MainWindowHandle); Start-Sleep 1; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
+                    $releve += "`n  après réduction : $($quai.Degager())"
+                }
                 $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
-                try { [void](Attendre 'Budget.csv' 'ListItem') } catch { throw "Glisser $($quai.Etat), accepté : $($quai.Accepte). $_" }
+                try { [void](Attendre 'Budget.csv' 'ListItem') } catch { $releve += "`n  NON OUVERT" }
+                throw "ENQUÊTE introuvable : glisser $($quai.Etat), accepté : $($quai.Accepte), cible : $($quai.Cible)`n  $releve`n  Fin :$([Quai]::Ordre())`n  Journal : $(Get-Content "$app2\Réglages\releve.txt", "$app2\Réglages\erreur.txt" -Raw -Encoding utf8 -ErrorAction Ignore)"
                 [void](Attendre 'Compresser' 'Button')
             } finally { $quai.Finir() }
         }
