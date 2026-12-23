@@ -40,8 +40,10 @@ pub fn link_stays_inside(link: &str, target: &str) -> bool {
     if target.is_empty() || target.starts_with('/') || target.contains('\0') {
         return false;
     }
-    // Windows comprend aussi `\\`, `C:` et `.. ` avec une espace finale.
-    if cfg!(windows) && target.contains([':', '\\']) {
+    // Windows comprend aussi `\\`, `C:` et `.. ` avec une espace finale. Un `:` placé ailleurs est
+    // sans danger : `platform::symlink` l'adapte, comme dans le nom des fichiers.
+    let drive = matches!(target.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    if cfg!(windows) && (drive || target.contains('\\')) {
         return false;
     }
     let mut depth = link.split('/').count() as i64 - 1;
@@ -104,6 +106,7 @@ mod tests {
             for bad in ["..\\x", "C:x", "C:/x", ".. /x", ".../x", "a/.. /.. /x"] {
                 assert!(!link_stays_inside("link", bad), "{bad:?}");
             }
+            assert!(link_stays_inside("link", "note 12:30.txt"));
         }
     }
 }

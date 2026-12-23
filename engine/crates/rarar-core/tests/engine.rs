@@ -478,7 +478,8 @@ fn rar4_links() {
     let out = t.path().join("out");
     let done = extract(&archive, &out, None).unwrap();
     assert_eq!(fs::read_to_string(out.join("cible.txt")).unwrap(), "contenu");
-    if !links_allowed() {
+    // UnRAR ne sait pas lire la cible d'un lien RAR 4 sous Windows, quels que soient les droits.
+    if cfg!(windows) {
         assert_eq!(done.skipped, 1);
         return assert_only(&out, &["cible.txt"]);
     }
@@ -927,6 +928,59 @@ fn blocks_escapes_through_windows_links() {
     } else {
         assert_eq!(done.skipped, 2);
     }
+}
+
+/// Un lien doit mener au fichier extrait, même quand Windows oblige à renommer celui-ci.
+#[test]
+fn links_follow_adapted_names() {
+    let t = TempDir::new().unwrap();
+    let files = [("aux.txt", "aux"), ("nul.d/a:b?.txt", "deux-points"), ("con/x.", "point")];
+    let links = [
+        ("lien", "aux.txt", "aux"),
+        ("sous/lien", "../nul.d/a:b?.txt", "deux-points"),
+        ("nul.d/retour", ".././con//x.", "point"),
+        ("absent", "rendez:vous", ""),
+    ];
+    let archive = t.path().join("a.tar");
+    let mut b = tar::Builder::new(fs::File::create(&archive).unwrap());
+    for (name, content) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(content.len() as u64);
+        h.set_mode(0o644);
+        b.append_data(&mut h, name, content.as_bytes()).unwrap();
+    }
+    for (name, target) in links.iter().map(|l| (l.0, l.1)).chain([("dossier", "nul.d")]) {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_path(name).unwrap();
+        h.set_link_name_literal(target).unwrap();
+        h.set_cksum();
+        b.append(&h, std::io::empty()).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    if !links_allowed() {
+        assert_eq!(done.skipped, 5);
+        return;
+    }
+    assert_eq!(done.skipped, 0);
+    for (name, target, content) in links {
+        if content.is_empty() {
+            // Cible absente de l'archive : le lien existe, sans mener nulle part.
+            assert!(out.join(name).symlink_metadata().unwrap().is_symlink());
+            assert!(!out.join(name).exists(), "{name}");
+        } else {
+            assert_eq!(fs::read_to_string(out.join(name)).unwrap(), content, "{name} vers {target}");
+        }
+        if cfg!(unix) {
+            assert_eq!(fs::read_link(out.join(name)).unwrap(), Path::new(target), "cible inchangée");
+        }
+    }
+    assert!(out.join("dossier").is_dir());
+    assert_eq!(fs::read_dir(out.join("dossier")).unwrap().count(), 2);
 }
 
 #[cfg(unix)]

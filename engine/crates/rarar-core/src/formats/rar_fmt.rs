@@ -222,7 +222,9 @@ impl<'a> Rar<'a> {
     }
 
     /// Un lien RAR 4 garde sa cible dans ses données, et UnRAR ne les livre pas : il faut lui
-    /// faire créer le lien, dans un dossier temporaire, puis le lire. Vide s'il s'y refuse.
+    /// faire créer le lien, dans un dossier temporaire, puis le lire. Vide s'il s'y refuse, ce qui
+    /// est toujours le cas sous Windows (`ExtractSymlink`, dans `extinfo.cpp`) : le lien est alors
+    /// laissé de côté et compté dans le résumé.
     fn old_link_target(&mut self) -> Result<String> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);

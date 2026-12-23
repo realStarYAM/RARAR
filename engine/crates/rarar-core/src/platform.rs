@@ -59,6 +59,7 @@ pub fn set_mode(path: &Path, mode: u32, is_dir: bool) -> io::Result<()> {
     }
 }
 
+/// Crée un lien vers `target`, chemin relatif séparé par des `/` et déjà contrôlé.
 pub fn symlink(target: &str, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -68,7 +69,7 @@ pub fn symlink(target: &str, link: &Path) -> io::Result<()> {
     {
         use std::os::windows::fs::{symlink_dir, symlink_file};
         use windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD;
-        let target = PathBuf::from(target.replace('/', "\\"));
+        let target = PathBuf::from(windows_link_target(target));
         // Windows distingue les liens vers un dossier de ceux vers un fichier.
         let is_dir = link.parent().is_some_and(|p| p.join(&target).is_dir());
         let made = if is_dir { symlink_dir(&target, link) } else { symlink_file(&target, link) };
@@ -92,6 +93,14 @@ pub fn disk_path(root: &Path, entry: &str) -> PathBuf {
         path.push(entry);
     }
     path
+}
+
+/// Cible d'un lien sous Windows : ses noms sont adaptés comme ceux des fichiers extraits par
+/// `disk_path`, sinon un lien vers `aux.txt` ne mènerait pas au fichier `_aux.txt`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_link_target(target: &str) -> String {
+    let adapt = |s: &str| if matches!(s, "." | "..") { s.to_owned() } else { windows_name(s) };
+    target.split('/').filter(|s| !s.is_empty()).map(adapt).collect::<Vec<_>>().join("\\")
 }
 
 /// Nom de fichier accepté par Windows, le plus proche possible de `segment`.
@@ -360,6 +369,20 @@ mod tests {
             ("a\u{1}b?", "a_b_"),
         ] {
             assert_eq!(windows_name(raw), safe, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn link_targets_follow_adapted_names() {
+        for (raw, safe) in [
+            ("aux.txt", "_aux.txt"),
+            ("../nul.d/a:b?.txt", r"..\_nul.d\a_b_.txt"),
+            ("./d//été.txt", r".\d\été.txt"),
+            ("d/", "d"),
+            ("..", ".."),
+            ("x/... /y", r"x\____\y"),
+        ] {
+            assert_eq!(windows_link_target(raw), safe, "{raw:?}");
         }
     }
 
