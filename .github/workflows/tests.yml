@@ -104,13 +104,20 @@ jobs:
       - name: Tests du moteur
         run: cargo test --locked 2>&1 | tee ../moteur.log
         working-directory: engine
+      # La suite tourne même si une étape échoue, pour voir tous les défauts d'un coup. Les paquets, eux,
+      # ne sont gardés que si tout est vert.
       - name: Construction des paquets
+        id: paquets
+        if: ${{ !cancelled() }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/package.ps1 -Arch ${{ matrix.arch }} 2>&1 | tee paquet.log
       - name: Tests de l'app
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
         run: dotnet test windows/RARAR.Tests/RARAR.Tests.csproj 2>&1 | tee app.log
       - name: Installer, mettre à jour et désinstaller (EXE, portable, MSIX)
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/installeurs.ps1 -Arch ${{ matrix.arch }} -Machine 2>&1 | tee installeurs.log
       - name: Essayer la fenêtre de la version portable
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
         run: >
           powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/interface.ps1 -Saisie
           -App windows/dist/${{ matrix.arch }}/portable/RARAR
