@@ -5,7 +5,7 @@
 //! fois complet et vérifié.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -236,6 +236,8 @@ impl Extractor {
                 _ => self.skip(),
             }
         }
+        // Le dernier lien créé à chaque emplacement.
+        let mut made = BTreeMap::new();
         for (rel, link_target) in links {
             let target = platform::disk_path(&self.root, &rel);
             if let Some(parent) = target.parent() {
@@ -248,12 +250,31 @@ impl Extractor {
             if self.policy == ConflictPolicy::Overwrite
                 && path.symlink_metadata().is_ok_and(|m| !m.is_dir())
             {
-                let _ = fs::remove_file(&path);
+                let _ = platform::remove_file_or_link(&path);
             }
             match platform::symlink(&link_target, &path) {
-                Ok(()) => {}
+                Ok(()) => drop(made.insert(path, link_target)),
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => self.skip(),
                 Err(e) => return Err(Error::file(&path)(e)),
+            }
+        }
+        // Corriger un lien peut révéler que ceux qui passent par lui mènent aussi à un dossier. Windows ne suit
+        // pas plus de 63 liens à la fois : inutile d'aller au-delà.
+        for _ in 0..63 {
+            let before = made.len();
+            let mut failure = None;
+            made.retain(|path, target| match platform::retype_symlink(target, path) {
+                Ok(remade) => !remade,
+                Err(e) => {
+                    failure.get_or_insert_with(|| Error::file(path)(e));
+                    false
+                }
+            });
+            if let Some(e) = failure {
+                return Err(e);
+            }
+            if made.len() == before {
+                break;
             }
         }
         if let Some(q) = &self.quarantine {
@@ -270,7 +291,7 @@ impl Extractor {
     pub fn rollback(&self) {
         let state = self.state();
         for file in &state.created_files {
-            let _ = fs::remove_file(file);
+            let _ = platform::remove_file_or_link(file);
         }
         for dir in state.created_dirs.iter().rev() {
             let _ = fs::remove_dir(dir);

@@ -81,6 +81,34 @@ pub fn symlink(target: &str, link: &Path) -> io::Result<()> {
     }
 }
 
+/// Windows fixe le type d'un lien à sa création, d'après sa cible. Si celle-ci est un autre lien créé
+/// ensuite, un lien vers un dossier passe pour un lien vers un fichier : on le refait. `true` si c'est le cas.
+pub fn retype_symlink(target: &str, link: &Path) -> io::Result<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        let leads_to_dir = |p: &Path| p.join(windows_link_target(target)).is_dir();
+        if link.symlink_metadata()?.file_type().is_symlink_file() && link.parent().is_some_and(leads_to_dir) {
+            fs::remove_file(link)?;
+            return symlink(target, link).map(|()| true);
+        }
+    }
+    let _ = (target, link);
+    Ok(false)
+}
+
+/// Retire un fichier ou un lien, sans suivre celui-ci. Windows retire un lien vers un dossier comme un dossier.
+pub fn remove_file_or_link(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        if path.symlink_metadata()?.file_type().is_symlink_dir() {
+            return fs::remove_dir(path);
+        }
+    }
+    fs::remove_file(path)
+}
+
 /// Emplacement sur le disque d'une entrée au chemin déjà normalisé.
 ///
 /// Sous Windows, `a:b` écrirait dans un flux caché du fichier `a`, `nul.txt` désigne un

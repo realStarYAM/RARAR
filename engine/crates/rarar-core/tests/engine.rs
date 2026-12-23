@@ -978,6 +978,55 @@ fn links_follow_adapted_names() {
     assert_eq!(fs::read_dir(out.join("dossier")).unwrap().count(), 2);
 }
 
+/// Un lien vers un dossier peut passer par d'autres liens, rangés avant ou après lui dans l'archive.
+#[test]
+fn chained_links_reach_their_folder() {
+    let t = TempDir::new().unwrap();
+    let archive = t.path().join("a.tar");
+    let mut b = tar::Builder::new(fs::File::create(&archive).unwrap());
+    let folders = [("a", "b"), ("b", "c"), ("c", "vrai"), ("d", "c"), ("à travers", "a/sous")];
+    let others = [("vers-fichier", "a/note.txt"), ("boucle1", "boucle2"), ("boucle2", "boucle1")];
+    for (name, target) in folders.iter().chain(&others) {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_path(name).unwrap();
+        h.set_link_name_literal(target).unwrap();
+        h.set_cksum();
+        b.append(&h, std::io::empty()).unwrap();
+    }
+    for name in ["vrai/note.txt", "vrai/sous/note.txt"] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(name.len() as u64);
+        h.set_mode(0o644);
+        b.append_data(&mut h, name, name.as_bytes()).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    if !links_allowed() {
+        assert_eq!(done.skipped, 8);
+        return;
+    }
+    let found = tree(&out);
+    assert_eq!(done.skipped, 0, "{found}");
+    for (name, _) in folders {
+        let expected = if name == "à travers" { "vrai/sous/note.txt" } else { "vrai/note.txt" };
+        let link = out.join(name);
+        assert!(fs::read_dir(&link).is_ok(), "{name} ne s'ouvre pas :\n{found}");
+        assert_eq!(fs::read_to_string(link.join("note.txt")).ok().as_deref(), Some(expected), "{name} :\n{found}");
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTypeExt;
+            let kind = link.symlink_metadata().unwrap().file_type();
+            assert!(kind.is_symlink_dir(), "{name} n'est pas un lien de dossier :\n{found}");
+        }
+    }
+    assert_eq!(fs::read_to_string(out.join("vers-fichier")).unwrap(), "vrai/note.txt");
+    assert!(out.join("boucle1").symlink_metadata().is_ok_and(|m| m.is_symlink()), "{found}");
+}
+
 #[cfg(unix)]
 #[test]
 fn blocks_escapes_through_links() {
