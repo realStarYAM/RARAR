@@ -62,13 +62,21 @@ public class Quai : Form {
         mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(50); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(100); Cursor.Position = avant;
     }
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint f);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Rectangle r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int max);
-    /* Attend que la souris soit libre et que rien ne couvre le carré. */
-    public void Degager() {
-        for (int i = 0; i < 100; i++) { if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return; Thread.Sleep(50); }
-        var c = new System.Text.StringBuilder(200); GetClassName(WindowFromPoint(Milieu), c, 200);
-        throw new Exception("Carré inaccessible, couvert par « " + c + " », bouton enfoncé : " + (GetAsyncKeyState(1) < 0));
+    /* Attend que la souris soit libre et que rien ne couvre le carré. Rend sinon ce qui gêne. */
+    public string Degager() {
+        for (int i = 0; i < 100; i++) { if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return null; Thread.Sleep(50); }
+        string dit = "bouton enfoncé : " + (GetAsyncKeyState(1) < 0) + ", écran " + Screen.PrimaryScreen.Bounds.Size + ", souris " + Cursor.Position;
+        foreach (var w in new[] { poignee, WindowFromPoint(Milieu), GetAncestor(WindowFromPoint(Milieu), 2) }) {
+            var c = new System.Text.StringBuilder(200); GetClassName(w, c, 200); int id; GetWindowThreadProcessId(w, out id); Rectangle r; GetWindowRect(w, out r);
+            string nom = "?"; try { nom = System.Diagnostics.Process.GetProcessById(id).ProcessName; } catch (Exception) { }
+            dit += "\n    " + w + " « " + c + " » de " + nom + ", de " + r.X + "," + r.Y + " à " + r.Width + "," + r.Height;
+        }
+        return dit;
     }
     /* Comme un utilisateur, ne lâche qu'une fois le dépôt accepté ; après 10 s, lâche quand même, et l'essai échoue. */
     public void Glisser(int x1, int y1, int x2, int y2, bool attendre) {
@@ -242,7 +250,8 @@ try {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                $quai.Degager(); $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
+                $gene = $quai.Degager(); Exiger (!$gene) "Carré de départ inaccessible, $gene"
+                $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
                 try { [void](Attendre 'Budget.csv' 'ListItem') } catch { throw "Glisser $($quai.Etat), accepté : $($quai.Accepte). $_" }
                 [void](Attendre 'Compresser' 'Button')
             } finally { $quai.Finir() }
