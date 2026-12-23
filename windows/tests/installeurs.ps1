@@ -164,6 +164,6 @@ try {
 catch { if (Test-Path "$travail\setup.log") { Get-Content "$travail\setup.log" -Tail 25 }; throw }
 finally {
     if ($Machine) { Get-Process RARAR -ErrorAction Ignore | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId | Stop-Process }
-    if ((Test-Path $fiche) -and $lieu) { Start-Process "$lieu\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
+    if ((Test-Path $fiche) -and $lieu) { Start-Process "$lieu\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
     Remove-Item $travail -Recurse -Force -ErrorAction Ignore
 }
