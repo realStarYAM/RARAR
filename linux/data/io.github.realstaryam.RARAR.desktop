@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=RARAR
+GenericName=Archive Manager
+GenericName[fr]=Gestionnaire d’archives
+Comment=Open, create and check archives
+Comment[fr]=Ouvrir, créer et vérifier des archives
+Exec=@RARAR@ %F
+Icon=io.github.realstaryam.RARAR
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.realstaryam.RARAR
+Categories=GTK;GNOME;Utility;Archiving;Compression;
+Keywords=rar;zip;7z;tar;gz;zst;archive;compression;extraire;
+MimeType=application/vnd.rar;application/x-rar;application/x-rar-compressed;application/zip;application/x-7z-compressed;application/x-tar;application/x-compressed-tar;application/x-zstd-compressed-tar;application/gzip;application/zstd;

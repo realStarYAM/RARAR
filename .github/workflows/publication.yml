@@ -1,4 +1,4 @@
-# Une étiquette « v1.2.3 » publie dans GitHub Releases le DMG et les paquets Windows déjà construits et
+# Une étiquette « v1.2.3 » publie dans GitHub Releases le DMG et les paquets Windows et Linux déjà construits et
 # testés pour ce commit par « Tests ». Rien n'est reconstruit : pas besoin d'attendre un Mac, et les
 # fichiers publiés sont exactement ceux qui ont été testés. Poser l'étiquette une fois les tests verts.
 name: Publication
@@ -40,17 +40,18 @@ jobs:
           trouvee=$(grep -oE 'MARKETING_VERSION = [^;]+' macos/RARAR.xcodeproj/project.pbxproj | sort -u)
           [ "$trouvee" = "MARKETING_VERSION = $version" ] || { echo "::error::Le projet indique « $trouvee », pas $version"; exit 1; }
           grep -qx "version = \"$version\"" engine/Cargo.toml || { echo "::error::engine/Cargo.toml n'indique pas $version"; exit 1; }
+          grep -qx "version = \"$version\"" linux/Cargo.toml || { echo "::error::linux/Cargo.toml n'indique pas $version"; exit 1; }
       - name: Reprendre les fichiers testés
         run: |
           commit=$(git rev-parse HEAD)
           essai=$(gh run list --workflow tests.yml --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           [ -n "$essai" ] || { echo "::error::Aucun test réussi pour le commit $commit : attendre qu'ils soient verts, puis relancer"; exit 1; }
           echo "::notice::Fichiers repris de l'exécution $essai, commit $commit"
-          for lot in RARAR.dmg RARAR-Windows-x64 RARAR-Windows-arm64; do
+          for lot in RARAR.dmg RARAR-Windows-x64 RARAR-Windows-arm64 RARAR-Linux-x64 RARAR-Linux-arm64; do
             gh run download "$essai" --name "$lot" --dir dist
           done
           cd dist
-          for f in RARAR.dmg RARAR-Windows-{x64,arm64}{-Setup.exe,-Portable.zip,.msix}; do
+          for f in RARAR.dmg RARAR-Windows-{x64,arm64}{-Setup.exe,-Portable.zip,.msix} RARAR-Linux-{x64,arm64}.{deb,tar.gz,AppImage}; do
             sha256sum -c "$f.sha256"
           done
       - name: Créer la version

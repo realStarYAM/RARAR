@@ -1,0 +1,9 @@
+[Nemo Action]
+Active=true
+Name=Extraire avec RARAR vers…
+Comment=RARAR
+Exec=@RARAR@ --extraire-vers -- %F
+Icon-Name=io.github.realstaryam.RARAR
+Selection=notnone
+Extensions=rar;zip;7z;tar;gz;tgz;zst;zstd;tzst;
+Quote=double

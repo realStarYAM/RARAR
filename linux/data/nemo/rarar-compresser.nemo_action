@@ -1,0 +1,9 @@
+[Nemo Action]
+Active=true
+Name=Compresser avec RARAR…
+Comment=RARAR
+Exec=@RARAR@ --compresser -- %F
+Icon-Name=io.github.realstaryam.RARAR
+Selection=notnone
+Extensions=any;
+Quote=double

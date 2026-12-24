@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rassemble les licences de tout ce qui est compilé dans chaque app :
-macos/RARAR/Licences.txt et windows/RARAR/Licences.txt.
+macos/RARAR/Licences.txt, windows/RARAR/Licences.txt et linux/Licences.txt.
 
 À relancer après chaque changement de dépendances :  python3 licenses/collect.py
 Les licences de .NET et de WinUI viennent des paquets NuGet : construire l'app Windows d'abord, ou
@@ -17,14 +17,14 @@ def read(path):
     return path.read_text(encoding="utf-8-sig", errors="replace").replace("\r\n", "\n").strip()
 
 
-def collect(target, crates, output, extra=()):
+def collect(target, crates, output, extra=(), workspace="engine"):
     meta = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target], cwd=root / "engine"))
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target], cwd=root / workspace))
     used = set()
     for crate in crates:
         tree = subprocess.check_output(
             ["cargo", "tree", "--locked", "-p", crate, "--target", target, "-e", "normal", "--prefix", "none",
-             "-f", "{p}"], cwd=root / "engine", text=True, encoding="utf-8")
+             "-f", "{p}"], cwd=root / workspace, text=True, encoding="utf-8")
         used |= {tuple(l.split()[:2]) for l in tree.splitlines() if l.strip()}
 
     groups, missing = {}, []
@@ -79,6 +79,7 @@ def nuget():
 
 
 collect("aarch64-apple-darwin", ["rarar-ffi"], "macos/RARAR/Licences.txt")
+collect("x86_64-unknown-linux-gnu", ["rarar-gtk"], "linux/Licences.txt", workspace="linux")
 if extra := nuget():
     collect("x86_64-pc-windows-msvc", ["rarar-ffi", "rarar-shell"], "windows/RARAR/Licences.txt", extra)
 else:

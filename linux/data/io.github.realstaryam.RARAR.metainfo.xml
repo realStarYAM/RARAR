@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.realstaryam.RARAR</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT AND LicenseRef-UnRAR=https://github.com/realStarYAM/RARAR/blob/main/NOTICE.md</project_license>
+  <name>RARAR</name>
+  <summary>Open, create and check archives</summary>
+  <summary xml:lang="fr">Ouvrir, créer et vérifier des archives</summary>
+  <developer id="io.github.realstaryam"><name>Rodrigue &amp; Adel</name></developer>
+  <description>
+    <p>RARAR opens RAR, ZIP, 7z, TAR, GZ and ZST archives, and creates ZIP and 7z archives with optional AES-256 encryption. Its engine uses every processor core. The interface is in French.</p>
+    <p xml:lang="fr">RARAR ouvre les archives RAR, ZIP, 7z, TAR, GZ et ZST, et crée des archives ZIP et 7z, protégées en AES-256 si on le souhaite. Son moteur utilise tous les cœurs du processeur.</p>
+  </description>
+  <launchable type="desktop-id">io.github.realstaryam.RARAR.desktop</launchable>
+  <url type="homepage">https://github.com/realStarYAM/RARAR</url>
+  <url type="bugtracker">https://github.com/realStarYAM/RARAR/issues</url>
+  <provides><binary>rarar-gtk</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

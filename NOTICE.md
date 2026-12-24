@@ -24,9 +24,9 @@ Changements principaux :
   « téléchargé depuis Internet » de Windows transmis ;
 - lecture des GZ en plusieurs parties, ZIP64, dates exactes ;
 - structures de la bibliothèque UnRAR corrigées (voir engine/crates/rarar-core/src/formats/rar_sys.rs) ;
-- noms de fichiers interdits sous Windows adaptés, liens sortants refusés sur les deux systèmes ;
-- interfaces entièrement nouvelles : SwiftUI sur macOS, WinUI 3 sur Windows. L'interface de RustyRAR
-  n'est pas reprise.
+- noms de fichiers interdits sous Windows adaptés, liens sortants refusés sur tous les systèmes ;
+- interfaces entièrement nouvelles : SwiftUI sur macOS, WinUI 3 sur Windows, GTK 4 et
+  Libadwaita sur Linux. L'interface de RustyRAR n'est pas reprise.
 
 ## UnRAR
 
@@ -48,3 +48,12 @@ L'app Windows embarque .NET (licence MIT) ainsi que le Windows App SDK et WinUI,
 Corporation, distribués selon la licence de ces paquets. Leurs textes complets figurent dans
 l'app : Réglages > Licences et crédits. L'installateur est fabriqué avec Inno Setup, © Jordan
 Russell et Martijn Laan.
+
+## App Linux
+
+L'app Linux utilise GTK 4 et Libadwaita, © le projet GNOME et leurs auteurs, sous licence LGPL 2.1 ou
+ultérieure. Les paquets DEB et TAR.GZ se servent des bibliothèques du système. L'AppImage les
+embarque sans modification, avec leurs dépendances ; les licences de chacune y figurent dans
+`usr/share/doc`, et leur code source est disponible auprès d'Ubuntu (https://packages.ubuntu.com).
+L'AppImage démarre grâce au lanceur du projet AppImage (https://github.com/AppImage/type2-runtime),
+sous licence MIT, qui contient libfuse (LGPL 2.1), squashfuse (BSD), zlib et Zstandard.

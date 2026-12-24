@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/vnd.rar;application/x-rar;application/x-rar-compressed;application/zip;application/x-7z-compressed;application/x-tar;application/x-compressed-tar;application/x-zstd-compressed-tar;application/gzip;application/zstd;
+X-KDE-Submenu=RARAR
+X-KDE-Priority=TopLevel
+Actions=ouvrir;extraire;extraire-vers;verifier;
+
+[Desktop Action ouvrir]
+Name=Ouvrir avec RARAR
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --ouvrir -- %F
+
+[Desktop Action extraire]
+Name=Extraire ici
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --extraire -- %F
+
+[Desktop Action extraire-vers]
+Name=Extraire vers…
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --extraire-vers -- %F
+
+[Desktop Action verifier]
+Name=Vérifier
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --verifier -- %F

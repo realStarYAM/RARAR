@@ -87,12 +87,54 @@ const _: () = {
     assert!(offset_of!(HeaderData, reserved) == 10412);
 };
 
+/// Sous Linux, UnRAR convertit les noms selon la langue du programme. Celle d'une bibliothèque reste
+/// « C » : tout chemin accentué serait introuvable. On lui donne donc l'UTF-8, pour ce fil d'exécution
+/// et le temps d'un appel, sans toucher à la langue du reste du programme.
+#[cfg(target_os = "linux")]
+struct Utf8(libc::locale_t);
+
+#[cfg(target_os = "linux")]
+impl Utf8 {
+    fn enter() -> Self {
+        static LOCALE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let locale = *LOCALE.get_or_init(|| {
+            [c"C.UTF-8", c"C.utf8", c"en_US.UTF-8", c""]
+                .into_iter()
+                // SAFETY: nom terminé par zéro ; la langue créée n'est jamais libérée.
+                .map(|name| unsafe { libc::newlocale(libc::LC_CTYPE_MASK, name.as_ptr(), std::ptr::null_mut()) })
+                .find(|l| !l.is_null())
+                .map_or(0, |l| l as usize)
+        });
+        // SAFETY: langue valide ou nulle ; nulle, l'appel ne change rien.
+        Self(unsafe { libc::uselocale(locale as libc::locale_t) })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Utf8 {
+    fn drop(&mut self) {
+        // SAFETY: valeur rendue par `uselocale` dans ce même fil d'exécution.
+        unsafe { libc::uselocale(self.0) };
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+struct Utf8;
+
+#[cfg(not(target_os = "linux"))]
+impl Utf8 {
+    fn enter() -> Self {
+        Self
+    }
+}
+
 /// Ouvre une archive ; le résultat est dans `data.open_result`.
 ///
 /// # Safety
 /// Les pointeurs de `data` doivent être nuls ou valides, et `user_data` le rester jusqu'à la
 /// fermeture de l'archive.
 pub unsafe fn open(data: &mut OpenData) -> *const sys::Handle {
+    let _utf8 = Utf8::enter();
     let data: *mut OpenData = data;
     // SAFETY: même disposition mémoire que la structure C++, ce que l'autre n'a pas.
     unsafe { sys::RAROpenArchiveEx(data.cast::<c_void>().cast()) }
@@ -101,7 +143,16 @@ pub unsafe fn open(data: &mut OpenData) -> *const sys::Handle {
 /// # Safety
 /// `handle` doit être une archive ouverte, et les tampons de `data` valides.
 pub unsafe fn read_header(handle: *const sys::Handle, data: &mut HeaderData) -> c_int {
+    let _utf8 = Utf8::enter();
     let data: *mut HeaderData = data;
     // SAFETY: voir `open`.
     unsafe { sys::RARReadHeaderEx(handle, data.cast::<c_void>().cast()) }
+}
+
+/// # Safety
+/// `handle` doit être une archive ouverte, positionnée sur un en-tête, et `name` nul ou terminé par zéro.
+pub unsafe fn process_file(handle: *const sys::Handle, operation: c_int, name: *const wchar_t) -> c_int {
+    let _utf8 = Utf8::enter();
+    // SAFETY: garanti par l'appelant.
+    unsafe { sys::RARProcessFileW(handle, operation, std::ptr::null(), name) }
 }
