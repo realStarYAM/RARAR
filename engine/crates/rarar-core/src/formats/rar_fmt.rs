@@ -41,7 +41,9 @@ fn from_wide(s: &[wchar_t]) -> String {
     let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
     #[cfg(windows)]
     return String::from_utf16_lossy(&s[..end]);
+    // `wchar_t` est signé sur Mac et Linux x64, mais déjà un `u32` sur Linux ARM64.
     #[cfg(not(windows))]
+    #[allow(clippy::unnecessary_cast)]
     s[..end].iter().map(|&c| char::from_u32(c as u32).unwrap_or('\u{FFFD}')).collect()
 }
 

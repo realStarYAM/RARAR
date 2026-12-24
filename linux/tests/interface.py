@@ -119,7 +119,7 @@ def click(name, *roles, button=1, count=1):
 def press(name):
     """Active un bouton comme un lecteur d'écran. GTK décale la position des plus petits."""
     time.sleep(0.4)
-    assert element(name, Atspi.Role.BUTTON, Atspi.Role.PUSH_BUTTON).get_action_iface().do_action(0)
+    assert element(name, Atspi.Role.PUSH_BUTTON).get_action_iface().do_action(0)
     time.sleep(0.3)
 
 
