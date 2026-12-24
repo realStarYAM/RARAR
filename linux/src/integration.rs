@@ -73,19 +73,23 @@ pub fn remove() -> io::Result<()> {
     Ok(())
 }
 
-/// L'AppImage a été déplacée : ses menus suivent.
+/// L'AppImage a été déplacée ou remplacée par une autre version : ses menus et ses icônes suivent.
 pub fn refresh() {
     let Ok(program) = program() else { return };
     if is_provided_by_system() || !is_installed() {
         return;
     }
-    let share = glib::user_data_dir();
-    let current = fs::read_to_string(share.join(FILES[0].0)).unwrap_or_default();
-    if current != content(FILES[0], &program)
+    if !is_current(&glib::user_data_dir(), &program)
         && let Err(e) = install()
     {
         eprintln!("RARAR : menus non mis à jour : {e}");
     }
+}
+
+fn is_current(share: &Path, program: &Path) -> bool {
+    let same = |path: &str, bytes: &[u8]| fs::read(share.join(path)).is_ok_and(|found| found == bytes);
+    FILES.iter().all(|file| same(file.0, content(*file, program).as_bytes()))
+        && ICONS.iter().all(|(path, bytes)| same(path, bytes))
 }
 
 fn content((path, text): (&str, &str), program: &Path) -> String {
@@ -169,6 +173,23 @@ mod tests {
         }
         let left: Vec<_> = fs::read_dir(t.path().join("applications")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left, ["autre.desktop"]);
+    }
+
+    /// Une version plus ancienne, au même endroit : un fichier ajouté ou modifié depuis doit être installé.
+    #[test]
+    fn older_menus_are_noticed() {
+        let t = tempfile::TempDir::new().unwrap();
+        let program = Path::new("/apps/RARAR.AppImage");
+        for path in FILES.iter().map(|f| f.0).chain(ICONS.map(|i| i.0)) {
+            install_in(t.path(), program).unwrap();
+            assert!(is_current(t.path(), program));
+            fs::write(t.path().join(path), "ancien").unwrap();
+            assert!(!is_current(t.path(), program), "{path} modifié");
+            fs::remove_file(t.path().join(path)).unwrap();
+            assert!(!is_current(t.path(), program), "{path} absent");
+        }
+        install_in(t.path(), program).unwrap();
+        assert!(!is_current(t.path(), Path::new("/ailleurs/RARAR.AppImage")));
     }
 
     /// GLib doit retrouver exactement le chemin de départ.
