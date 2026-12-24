@@ -212,6 +212,7 @@ fn write_tar(
     for item in items {
         cancel.check()?;
         tracker.set_current_file(&item.archive_path);
+        name_encoding(&mut builder, item)?;
         let mut header = Header::new_gnu();
         header.set_mode(item.mode & 0o7777);
         header.set_mtime(item.modified.max(0) as u64);
@@ -240,6 +241,26 @@ fn write_tar(
         }
     }
     builder.finish()?;
+    Ok(())
+}
+
+/// Le format TAR ne dit pas comment ses noms sont encodés, et `tar.exe` de Windows les lit alors
+/// dans une vieille page de code. L'en-tête PAX, lui, est toujours en UTF-8.
+fn name_encoding(builder: &mut Builder<&mut dyn Write>, item: &InputItem) -> Result<()> {
+    let slash = if item.kind == InputKind::Dir { "/" } else { "" };
+    let path = format!("{}{slash}", item.archive_path);
+    let mut fields = Vec::new();
+    if !path.is_ascii() {
+        fields.push(("path", path.as_bytes()));
+    }
+    if let InputKind::Symlink(target) = &item.kind
+        && !target.is_ascii()
+    {
+        fields.push(("linkpath", target.as_bytes()));
+    }
+    if !fields.is_empty() {
+        builder.append_pax_extensions(fields)?;
+    }
     Ok(())
 }
 

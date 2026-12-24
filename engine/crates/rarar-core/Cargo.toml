@@ -27,9 +27,13 @@ sha1 = "0.11"
 getrandom = "0.4"
 unicode-normalization = "0.1"
 
-[target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(unix)'.dependencies]
 xattr = "1.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 tempfile.workspace = true

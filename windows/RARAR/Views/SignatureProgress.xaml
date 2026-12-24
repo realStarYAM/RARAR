@@ -1,0 +1,24 @@
+<UserControl x:Class="Rarar.Views.SignatureProgress" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Height="6" IsTabStop="False">
+    <Grid>
+        <Grid x:Name="Track" CornerRadius="3" Background="{ThemeResource SignatureTrack}" SizeChanged="OnSizeChanged">
+            <Border x:Name="Left" CornerRadius="3" Width="0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="{ThemeResource SignatureStart}" Offset="0" />
+                        <GradientStop Color="{ThemeResource SignatureEnd}" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border x:Name="Right" CornerRadius="3" Width="0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="1,0" EndPoint="0,0">
+                        <GradientStop Color="{ThemeResource SignatureStart}" Offset="0" />
+                        <GradientStop Color="{ThemeResource SignatureEnd}" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+        </Grid>
+        <ProgressBar x:Name="Unknown" IsIndeterminate="False" Visibility="Collapsed" VerticalAlignment="Center" />
+    </Grid>
+</UserControl>

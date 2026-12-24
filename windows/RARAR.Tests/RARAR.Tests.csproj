@@ -1,0 +1,20 @@
+<!-- Tests de tout ce qui n'est pas affichage, avec le vrai moteur. La fenêtre : tests/interface.ps1. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22000.0</TargetFramework>
+    <RootNamespace>Rarar.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Moteur Condition="'$(PROCESSOR_ARCHITECTURE)' == 'ARM64'">aarch64</Moteur>
+    <Moteur Condition="'$(Moteur)' == ''">x86_64</Moteur>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.5.3" />
+    <Compile Include="..\RARAR\Engine\*.cs;..\RARAR\Models\*.cs;..\RARAR\Support\CommandLine.cs;..\RARAR\Support\Formatting.cs;..\RARAR\Support\Preferences.cs;..\RARAR\Support\Win32.cs" LinkBase="App" />
+    <Content Include="..\..\engine\target\$(Moteur)-pc-windows-msvc\release\rarar_ffi.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Comme la version portable : les réglages de l'utilisateur ne sont pas touchés. -->
+  <Target Name="KeepSettingsApart" AfterTargets="Build"><Touch Files="$(OutDir)RARAR.portable" AlwaysCreate="true" /></Target>
+</Project>

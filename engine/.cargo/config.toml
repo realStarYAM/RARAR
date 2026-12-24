@@ -1,0 +1,3 @@
+# Sous Windows, le moteur ne dépend d'aucun « Visual C++ Redistributable » à installer.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-Ctarget-feature=+crt-static"]

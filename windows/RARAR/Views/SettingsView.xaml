@@ -1,0 +1,71 @@
+<UserControl x:Class="Rarar.Views.SettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Section" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Margin" Value="4,20,0,4" /></Style>
+        <Style x:Key="Row" TargetType="Grid">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="16,12" /><Setter Property="MinHeight" Value="64" /><Setter Property="ColumnSpacing" Value="16" />
+        </Style>
+        <DataTemplate x:Key="Paragraph" x:DataType="x:String">
+            <TextBlock Text="{x:Bind}" FontFamily="Cascadia Mono, Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,0,12,12" />
+        </DataTemplate>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="720" Padding="24,0,24,32" Spacing="4">
+            <TextBlock Text="Apparence" Style="{StaticResource Section}" />
+            <Grid Style="{StaticResource Row}">
+                <TextBlock Text="Thème" VerticalAlignment="Center" />
+                <ComboBox x:Name="Theme" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="220" SelectionChanged="OnTheme" AutomationProperties.Name="Thème">
+                    <ComboBoxItem Content="Comme Windows" /><ComboBoxItem Content="Clair" /><ComboBoxItem Content="Sombre" />
+                </ComboBox>
+            </Grid>
+            <Grid Style="{StaticResource Row}">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,236,0">
+                    <TextBlock Text="Matière de la fenêtre" />
+                    <TextBlock Text="Unie si la transparence est désactivée dans Windows." Style="{StaticResource Hint}" />
+                </StackPanel>
+                <ComboBox x:Name="Material" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="220" SelectionChanged="OnMaterial" AutomationProperties.Name="Matière de la fenêtre">
+                    <ComboBoxItem Content="Mica" /><ComboBoxItem Content="Mica Alt" /><ComboBoxItem Content="Acrylic" />
+                </ComboBox>
+            </Grid>
+
+            <TextBlock Text="Archives" Style="{StaticResource Section}" />
+            <Grid Style="{StaticResource Row}">
+                <TextBlock Text="Ouvrir une archive depuis l’Explorateur" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,236,0" />
+                <ComboBox x:Name="OnOpen" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="220" SelectionChanged="OnOpenChanged" AutomationProperties.Name="Ouvrir une archive depuis l’Explorateur">
+                    <ComboBoxItem Content="Montre son contenu" /><ComboBoxItem Content="L’extrait aussitôt" />
+                </ComboBox>
+            </Grid>
+            <Grid Style="{StaticResource Row}">
+                <TextBlock Text="Écarter les fichiers de service, comme Thumbs.db et .DS_Store" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,80,0" />
+                <ToggleSwitch x:Name="Junk" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="0" OnContent="" OffContent="" Toggled="OnJunk" AutomationProperties.Name="Écarter les fichiers de service" />
+            </Grid>
+            <Grid Style="{StaticResource Row}">
+                <TextBlock Text="Afficher le résultat dans l’Explorateur à la fin" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,80,0" />
+                <ToggleSwitch x:Name="Reveal" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="0" OnContent="" OffContent="" Toggled="OnReveal" AutomationProperties.Name="Afficher le résultat dans l’Explorateur" />
+            </Grid>
+            <Grid Style="{StaticResource Row}">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,80,0">
+                    <TextBlock Text="Menu RARAR dans l’Explorateur" />
+                    <TextBlock x:Name="ShellHint" Style="{StaticResource Hint}" Text="Compresser et extraire d’un clic droit, dans « Afficher plus d’options »." />
+                </StackPanel>
+                <ToggleSwitch x:Name="Shell" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="0" OnContent="" OffContent="" Toggled="OnShell" AutomationProperties.Name="Menu RARAR dans l’Explorateur" />
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Margin="4,8,0,0" Text="RARAR n’écrase jamais rien : si un élément existe déjà, le nouveau est numéroté." />
+
+            <TextBlock Text="À propos" Style="{StaticResource Section}" />
+            <Grid Style="{StaticResource Row}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Image Source="ms-appx:///Assets/Logo.png" Width="72" Height="72" AutomationProperties.Name="Logo RARAR" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="RARAR" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Deux amis, une compression." />
+                    <TextBlock x:Name="Version" Style="{StaticResource Hint}" />
+                </StackPanel>
+                <Button Grid.Column="2" Content="Licences et crédits" Click="OnLicenses" VerticalAlignment="Center" />
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

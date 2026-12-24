@@ -23,9 +23,6 @@ pub fn normalize(raw: &str) -> Result<String> {
         match segment {
             "" | "." => continue,
             ".." => return Err(unsafe_path("parent directory traversal")),
-            s if cfg!(windows) && is_windows_reserved(s) => {
-                return Err(unsafe_path("reserved Windows device name"));
-            }
             s => {
                 if !out.is_empty() {
                     out.push('/');
@@ -43,9 +40,16 @@ pub fn link_stays_inside(link: &str, target: &str) -> bool {
     if target.is_empty() || target.starts_with('/') || target.contains('\0') {
         return false;
     }
+    // Windows comprend aussi `\\`, `C:` et `.. ` avec une espace finale. Un `:` placé ailleurs est
+    // sans danger : `platform::symlink` l'adapte, comme dans le nom des fichiers.
+    let drive = matches!(target.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    if cfg!(windows) && (drive || target.contains('\\')) {
+        return false;
+    }
     let mut depth = link.split('/').count() as i64 - 1;
     for segment in target.split('/') {
         match segment {
+            s if cfg!(windows) && s.len() > 2 && s.trim_end_matches(['.', ' ']).is_empty() => depth -= 1,
             "" | "." => {}
             ".." => depth -= 1,
             _ => depth += 1,
@@ -55,15 +59,6 @@ pub fn link_stays_inside(link: &str, target: &str) -> bool {
         }
     }
     true
-}
-
-/// `CON`, `NUL`, `COM1`… ne sont interdits que sous Windows : ailleurs, `aux.c` est un nom normal.
-fn is_windows_reserved(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or(segment).to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 #[cfg(test)]
@@ -95,7 +90,8 @@ mod tests {
         assert_eq!(normalize("dossier/").unwrap(), "dossier");
         assert_eq!(normalize("./").unwrap(), "");
         assert_eq!(normalize("a..b/...").unwrap(), "a..b/...");
-        assert_eq!(normalize("drivers/aux.c").is_ok(), !cfg!(windows));
+        // Interdit sur un disque Windows, où `platform::disk_path` l'adaptera.
+        assert_eq!(normalize("drivers/aux.c").unwrap(), "drivers/aux.c");
     }
 
     #[test]
@@ -106,5 +102,11 @@ mod tests {
         assert!(!link_stays_inside("a/link", "../../etc"));
         assert!(!link_stays_inside("a/link", "x/../../../etc/x"));
         assert!(!link_stays_inside("link", "/etc/passwd"));
+        if cfg!(windows) {
+            for bad in ["..\\x", "C:x", "C:/x", ".. /x", ".../x", "a/.. /.. /x"] {
+                assert!(!link_stays_inside("link", bad), "{bad:?}");
+            }
+            assert!(link_stays_inside("link", "note 12:30.txt"));
+        }
     }
 }

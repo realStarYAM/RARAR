@@ -125,6 +125,26 @@ pub unsafe extern "C" fn rarar_list(path: *const c_char, password: *const c_char
 }
 
 /// # Safety
+/// `path`, `entry` et `password` doivent être nuls ou des chaînes C valides.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rarar_preview(
+    path: *const c_char,
+    entry: *const c_char,
+    password: *const c_char,
+) -> *mut c_char {
+    // SAFETY: garanti par l'appelant.
+    let (path, entry, password) = unsafe { (from_c(path), from_c(entry), from_c(password)) };
+    let reply = catch_unwind(|| match (path, entry) {
+        (Some(path), Some(entry)) => match preview_entry(Path::new(path), entry, password) {
+            Ok(content) => Reply::Ok(content),
+            Err(e) => Reply::Error(e.into()),
+        },
+        _ => Reply::Error(Error::InvalidInput("path".into()).into()),
+    });
+    to_c(&reply.unwrap_or_else(|_| Reply::Error(internal_error())))
+}
+
+/// # Safety
 /// `request` doit être nul ou une chaîne C valide.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rarar_job_start(request: *const c_char) -> *mut RararJob {

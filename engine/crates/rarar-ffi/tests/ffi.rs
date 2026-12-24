@@ -144,3 +144,30 @@ fn bad_input_never_crashes() {
         assert_eq!(CStr::from_ptr(rarar_version()).to_str().unwrap(), env!("CARGO_PKG_VERSION"));
     }
 }
+
+#[test]
+fn preview_stays_in_memory() {
+    let t = tempfile::TempDir::new().unwrap();
+    let file = t.path().join("été.txt");
+    fs::write(&file, "bonjour").unwrap();
+    let zip = t.path().join("a.zip");
+    let made = Job::start(json!({"kind": "create", "options": {
+        "inputs": [file], "outputPath": zip, "format": "zip", "password": "secret"
+    }}));
+    assert_eq!(made.wait()["state"], "finished");
+    let path = CString::new(zip.to_str().unwrap()).unwrap();
+    let ask = |entry: &str, password: Option<&str>| {
+        let entry = CString::new(entry).unwrap();
+        let password = password.map(|p| CString::new(p).unwrap());
+        // SAFETY: chaînes valides pendant l'appel.
+        take(unsafe {
+            rarar_preview(path.as_ptr(), entry.as_ptr(), password.as_ref().map_or(ptr::null(), |p| p.as_ptr()))
+        })
+    };
+    assert_eq!(ask("été.txt", Some("secret"))["ok"]["text"], "bonjour");
+    assert_eq!(ask("été.txt", None)["error"]["code"], "password_required");
+    assert_eq!(ask("absent", Some("secret"))["error"]["code"], "entry_not_found");
+    // SAFETY: les pointeurs nuls sont acceptés.
+    let none = take(unsafe { rarar_preview(ptr::null(), ptr::null(), ptr::null()) });
+    assert_eq!(none["error"]["code"], "invalid_input");
+}

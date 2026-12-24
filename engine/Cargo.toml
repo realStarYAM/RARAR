@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/rarar-core", "crates/rarar-ffi", "crates/rarar-cli"]
+members = ["crates/rarar-core", "crates/rarar-ffi", "crates/rarar-cli", "crates/rarar-shell"]
 
 [workspace.package]
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 license = "MIT"
 # RARAR : Rodrigue & Adel. Moteur dérivé de RustyRAR, par Sujalx7.

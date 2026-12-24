@@ -230,6 +230,8 @@ pub fn create<W: Write + Seek>(
             };
             o.set_dictionary_size(s.dictionary);
             o.set_cancellation(cancel.flag());
+            // L'encodeur lit des centaines de Mo d'avance : c'est ce qu'il a compressé qui compte.
+            o.set_progress(tracker.bytes_counter());
             o.into()
         };
         aes.clone().map(Into::into).into_iter().chain([codec]).collect()
@@ -279,7 +281,7 @@ pub fn create<W: Write + Seek>(
                 let methods = single.clone();
                 scope.spawn(move |_| {
                     let entries = batch.iter().map(|i| entry_for(i)).collect();
-                    let sources = batch.iter().map(|i| Source::new(i, tracker, cancel).into()).collect();
+                    let sources = batch.iter().map(|i| Source::new(i, level, tracker, cancel).into()).collect();
                     let _ = tx.send(prepare_block(methods, entries, sources).map_err(write_error));
                 });
                 queue.push_back(rx);
@@ -294,7 +296,7 @@ pub fn create<W: Write + Seek>(
 
     for item in large {
         cancel.check()?;
-        let source: SourceReader<_> = Source::new(item, tracker, cancel).into();
+        let source: SourceReader<_> = Source::new(item, level, tracker, cancel).into();
         let pushed = writer.push_archive_entries(vec![entry_for(item)], vec![source]).map(drop);
         cancel.check()?;
         pushed.map_err(write_error)?;
@@ -328,6 +330,7 @@ fn entry_for(item: &InputItem) -> SzEntry {
 /// Source ouverte seulement quand son tour vient : un bloc peut contenir des milliers de fichiers.
 struct Source<'a> {
     item: &'a InputItem,
+    level: CompressionLevel,
     tracker: &'a ProgressTracker,
     cancel: &'a CancelToken,
     state: SourceState<'a>,
@@ -341,8 +344,13 @@ enum SourceState<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn new(item: &'a InputItem, tracker: &'a ProgressTracker, cancel: &'a CancelToken) -> Self {
-        Self { item, tracker, cancel, state: SourceState::Closed }
+    fn new(
+        item: &'a InputItem,
+        level: CompressionLevel,
+        tracker: &'a ProgressTracker,
+        cancel: &'a CancelToken,
+    ) -> Self {
+        Self { item, level, tracker, cancel, state: SourceState::Closed }
     }
 }
 
@@ -356,11 +364,12 @@ impl Read for Source<'_> {
                     let path = &self.item.disk_path;
                     let file = File::open(path)
                         .map_err(|e| Marker::Sink(Box::new(Error::file(path)(e))).io())?;
-                    SourceState::File(TrackedReader::source(
-                        file.take(self.item.size),
-                        self.tracker,
-                        self.cancel,
-                    ))
+                    // Sans compression, aucun encodeur ne compte : on suit la lecture.
+                    let tracked = match self.level {
+                        CompressionLevel::Store => TrackedReader::source,
+                        _ => TrackedReader::uncounted,
+                    };
+                    SourceState::File(tracked(file.take(self.item.size), self.tracker, self.cancel))
                 }
             };
         }
@@ -374,5 +383,50 @@ impl Read for Source<'_> {
             self.tracker.inc_files(1);
         }
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// L'encodeur 7z lit d'avance un bloc par cœur : compter la lecture affichait 100 % presque aussitôt.
+    /// L'archive reste en mémoire : sur un disque occupé, l'écrire peut durer plus que la compression mesurée ici.
+    #[test]
+    fn progress_follows_compression_not_reading() {
+        const SIZE: usize = 96 << 20;
+        let t = tempfile::TempDir::new().unwrap();
+        let src = t.path().join("s.bin");
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let noise = std::iter::repeat_with(|| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x.to_le_bytes()
+        });
+        std::fs::write(&src, noise.take(SIZE / 8).flatten().collect::<Vec<u8>>()).unwrap();
+        let inputs = crate::formats::collect_inputs(&[src], false).unwrap();
+        let tracker = ProgressTracker::silent("create");
+        tracker.set_totals(inputs.file_count, inputs.total_bytes);
+        let start = Instant::now();
+        let mut full = None;
+        std::thread::scope(|s| {
+            let h = s.spawn(|| {
+                let out = io::Cursor::new(Vec::new());
+                create(&inputs, out, CompressionLevel::Normal, None, 4, &tracker, &CancelToken::new())
+            });
+            while !h.is_finished() {
+                if full.is_none() && tracker.snapshot().percent >= Some(99.0) {
+                    full = Some(start.elapsed());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(h.join().unwrap().unwrap().into_inner().len() > SIZE);
+        });
+        let total = start.elapsed();
+        assert_eq!(tracker.bytes_done(), SIZE as u64);
+        println!("99 % après {full:?} sur {total:?}");
+        assert!(full.is_none_or(|f| f > total / 2), "99 % affichés après {full:?} sur {total:?}");
     }
 }

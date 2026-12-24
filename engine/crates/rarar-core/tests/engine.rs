@@ -140,6 +140,18 @@ fn assert_same_tree(a: &Path, b: &Path) {
     }
 }
 
+/// Sous Windows, créer un lien symbolique demande le mode développeur ou un administrateur.
+/// Sans ce droit, RARAR laisse les liens de côté et le dit dans son résumé.
+fn links_allowed() -> bool {
+    #[cfg(windows)]
+    {
+        let t = TempDir::new().unwrap();
+        std::os::windows::fs::symlink_file("x", t.path().join("lien")).is_ok()
+    }
+    #[cfg(not(windows))]
+    true
+}
+
 /// Rien d'autre que les noms attendus : ni fichier provisoire, ni reste.
 fn assert_only(dir: &Path, expected: &[&str]) {
     let mut found: Vec<_> =
@@ -434,7 +446,6 @@ fn stored_rar(path: &Path, items: &[(&str, RarItem<'_>)]) {
 }
 
 /// RAR 4 contenant un lien : sa cible est le contenu de l'entrée, pas un champ d'en-tête.
-#[cfg(unix)]
 #[test]
 fn rar4_links() {
     fn block(kind: u8, flags: u16, body: &[u8]) -> Vec<u8> {
@@ -465,7 +476,14 @@ fn rar4_links() {
     fs::write(&archive, rar).unwrap();
     assert!(list_archive(&archive, None).unwrap().entries[1].is_link);
     let out = t.path().join("out");
-    extract(&archive, &out, None).unwrap();
+    let done = extract(&archive, &out, None).unwrap();
+    assert_eq!(fs::read_to_string(out.join("cible.txt")).unwrap(), "contenu");
+    // UnRAR ne sait pas lire la cible d'un lien RAR 4 sous Windows, quels que soient les droits.
+    if cfg!(windows) {
+        assert_eq!(done.skipped, 1);
+        return assert_only(&out, &["cible.txt"]);
+    }
+    assert_eq!(done.skipped, 0);
     assert_eq!(fs::read_link(out.join("lien")).unwrap(), Path::new("cible.txt"));
     assert_eq!(fs::read_to_string(out.join("lien")).unwrap(), "contenu");
 }
@@ -483,7 +501,7 @@ fn rar_streams_large_files_links_and_modes() {
         ("petit.txt", RarItem::File(b"fin")),
     ]);
     let out = t.path().join("out");
-    let s = extract(&archive, &out, None).unwrap();
+    let done = extract(&archive, &out, None).unwrap();
     assert!(fs::read(out.join("d/big.bin")).unwrap() == big);
     assert_eq!(fs::read_to_string(out.join("petit.txt")).unwrap(), "fin");
     #[cfg(unix)]
@@ -491,9 +509,11 @@ fn rar_streams_large_files_links_and_modes() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(out.join("petit.txt")).unwrap().permissions().mode() & 0o777, 0o640);
         assert_eq!(fs::read_link(out.join("d/lien")).unwrap(), Path::new("big.bin"));
-        assert!(out.join("évasion").symlink_metadata().is_err());
-        assert_eq!(s.skipped, 1);
+        assert_eq!(done.skipped, 1);
     }
+    assert!(out.join("évasion").symlink_metadata().is_err());
+    // Windows écarte aussi l'autre lien si le compte n'a pas le droit d'en créer.
+    assert!((1..=2).contains(&done.skipped));
 }
 
 #[test]
@@ -593,8 +613,14 @@ fn pause_freezes_work_and_clock_then_resumes() {
                 cancel.set_paused(true);
                 tracker.set_paused(true);
                 // Le temps que les blocs déjà commencés se terminent.
-                std::thread::sleep(Duration::from_millis(1500));
-                let a = tracker.snapshot();
+                let mut a = tracker.snapshot();
+                for _ in 0..40 {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let last = std::mem::replace(&mut a, tracker.snapshot());
+                    if last.bytes_done == a.bytes_done {
+                        break;
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(500));
                 let b = tracker.snapshot();
                 assert!(!h.is_finished(), "{name} : la pause n'a rien suspendu");
@@ -655,6 +681,30 @@ fn progress_only_moves_forward_and_always_gives_an_estimate() {
     // ici, elle dépendrait de la charge de la machine.
     let running = |e: &&ProgressEvent| e.elapsed_ms > 800 && e.bytes_done > 0 && e.percent < Some(100.0);
     assert!(seen.iter().filter(running).all(|e| e.eta_ms.is_some()));
+}
+
+/// Juste après l'écriture d'un fichier encore ouvert, la liste d'un dossier Windows donne souvent, pas
+/// toujours, une taille périmée : d'où ces nombreux essais.
+#[test]
+fn keeps_files_still_open_in_another_program() {
+    let t = TempDir::new().unwrap();
+    let content = noise(100_000, 5);
+    let formats = [ArchiveFormat::Zip, ArchiveFormat::SevenZ, ArchiveFormat::Tar];
+    let mut wrong = Vec::new();
+    for i in 0..90 {
+        let folder = t.path().join(format!("projet {i}"));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("autre.bin"), &content).unwrap();
+        let mut open = fs::File::create(folder.join("ouvert.bin")).unwrap();
+        open.write_all(&content).unwrap();
+        let (archive, out) = (t.path().join(format!("{i}.archive")), t.path().join(format!("sortie {i}")));
+        create(&[folder], &archive, formats[i % 3], None).unwrap();
+        extract(&archive, &out, None).unwrap();
+        if fs::read(out.join(format!("projet {i}/ouvert.bin"))).unwrap() != content {
+            wrong.push(i);
+        }
+    }
+    assert!(wrong.is_empty(), "contenu perdu aux essais {wrong:?}");
 }
 
 // ---------------------------------------------------------------- Destination et conflits
@@ -771,6 +821,236 @@ fn blocks_zip_slip() {
     assert_only(t.path(), &["evil.zip"]);
 }
 
+/// Équivalent Windows de `blocks_escapes_through_links`, avec ce qui n'existe que là : jonctions,
+/// lettres de lecteur, barres inversées, partages réseau.
+#[cfg(windows)]
+#[test]
+fn blocks_escapes_through_windows_links() {
+    let t = TempDir::new().unwrap();
+    let outside = t.path().join("dehors");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("témoin.txt"), "intact").unwrap();
+
+    // Une jonction déjà présente dans la destination : tout compte peut en créer.
+    for policy in [ConflictPolicy::KeepBoth, ConflictPolicy::Overwrite, ConflictPolicy::Skip, ConflictPolicy::Fail] {
+        let dest = t.path().join(format!("{policy:?}"));
+        fs::create_dir(&dest).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(dest.join("piège")).arg(&outside).output().unwrap();
+        assert!(made.status.success());
+        let evil = t.path().join("evil.zip");
+        for name in ["piège/x.txt", "PIÈGE/témoin.txt", "piège/sous/dossier/x.txt"] {
+            evil_zip(&evil, name);
+            let o = ExtractOptions { conflict: policy, ..options(&evil, ExtractTarget::Custom(dest.clone()), None) };
+            assert!(matches!(run(&o), Err(Error::UnsafePath { .. })), "{name} {policy:?}");
+        }
+        // Un fichier du même nom que la jonction ne la traverse pas non plus.
+        evil_zip(&evil, "piège");
+        let _ = run(&ExtractOptions { conflict: policy, ..options(&evil, ExtractTarget::Custom(dest.clone()), None) });
+        assert_only(&outside, &["témoin.txt"]);
+        assert_eq!(fs::read_to_string(outside.join("témoin.txt")).unwrap(), "intact");
+    }
+
+    // Des liens livrés par l'archive, chacun suivi d'un fichier qui tente de passer à travers.
+    let absolute = outside.to_string_lossy().into_owned();
+    let verbatim = format!(r"\\?\{absolute}");
+    let drive_relative = absolute.replacen('\\', "", 1);
+    let slashed = absolute.replace('\\', "/");
+    let targets = [
+        &absolute, &verbatim, &drive_relative, &slashed, "../dehors", r"..\dehors", r"x\..\..\dehors", ".. /dehors",
+        "...", r"\Windows", "/Windows", r"\\localhost\c$\Windows", "//localhost/c$/Windows", "C:",
+    ];
+    for (i, target) in targets.into_iter().enumerate() {
+        let tar_path = t.path().join("evil.tar");
+        let mut b = tar::Builder::new(fs::File::create(&tar_path).unwrap());
+        for kind in [tar::EntryType::Symlink, tar::EntryType::Link] {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_size(0);
+            let name = if kind == tar::EntryType::Symlink { "sortie" } else { "dur" };
+            h.set_path(name).unwrap();
+            h.set_link_name_literal(target).unwrap();
+            h.set_cksum();
+            b.append(&h, std::io::empty()).unwrap();
+        }
+        let mut h = tar::Header::new_gnu();
+        h.set_size(5);
+        b.append_data(&mut h, "sortie/pwned.txt", &b"pwned"[..]).unwrap();
+        b.finish().unwrap();
+        drop(b);
+        let zip = t.path().join("evil-lien.zip");
+        let mut zw = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+        zw.add_symlink("sortie", target, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.finish().unwrap();
+        let rar = t.path().join("evil-lien.rar");
+        stored_rar(&rar, &[("sortie", RarItem::Link(target))]);
+
+        for (kind, archive) in [("tar", &tar_path), ("zip", &zip), ("rar", &rar)] {
+            let dest = t.path().join(format!("{kind} {i}"));
+            // Refuser toute l'archive convient aussi.
+            if extract(archive, &dest, None).is_err() {
+                continue;
+            }
+            for name in ["sortie", "dur"] {
+                let found = dest.join(name).symlink_metadata();
+                assert!(!found.is_ok_and(|m| m.is_symlink()), "{kind} : lien vers {target}");
+            }
+        }
+        assert_only(&outside, &["témoin.txt"]);
+    }
+
+    // Un lien honnête, lui, est recréé dès que Windows le permet.
+    let tar_path = t.path().join("bon.tar");
+    let mut b = tar::Builder::new(fs::File::create(&tar_path).unwrap());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(3);
+    b.append_data(&mut h, "d/bon.txt", &b"bon"[..]).unwrap();
+    for (name, target) in [("d/lien", "bon.txt"), ("dossier", "d")] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        b.append_link(&mut h, name, target).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let dest = t.path().join("bon");
+    let done = extract(&tar_path, &dest, None).unwrap();
+    if links_allowed() {
+        assert_eq!(done.skipped, 0);
+        assert_eq!(fs::read_to_string(dest.join("d/lien")).unwrap(), "bon");
+        assert_eq!(fs::read_to_string(dest.join("dossier/bon.txt")).unwrap(), "bon");
+    } else {
+        assert_eq!(done.skipped, 2);
+    }
+}
+
+/// Tout ce que contient un dossier, avec la cible des liens, pour comprendre un échec à distance.
+fn tree(dir: &Path) -> String {
+    let mut lines = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        match fs::read_link(&entry) {
+            Ok(target) => lines.push(format!("{} -> {}", entry.display(), target.display())),
+            Err(_) if entry.is_dir() => lines.push(tree(&entry)),
+            Err(_) => lines.push(entry.display().to_string()),
+        }
+    }
+    lines.sort();
+    lines.join("\n")
+}
+
+/// Un lien doit mener au fichier extrait, même quand Windows oblige à renommer celui-ci.
+#[test]
+fn links_follow_adapted_names() {
+    let t = TempDir::new().unwrap();
+    let files = [("aux.txt", "aux"), ("nul.d/a:b?.txt", "deux-points"), ("con/x.", "point")];
+    let links = [
+        ("lien", "aux.txt", "aux"),
+        ("sous/lien", "../nul.d/a:b?.txt", "deux-points"),
+        ("nul.d/retour", ".././con//x.", "point"),
+        ("absent", "rendez:vous", ""),
+    ];
+    let archive = t.path().join("a.tar");
+    let mut b = tar::Builder::new(fs::File::create(&archive).unwrap());
+    for (name, content) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(content.len() as u64);
+        h.set_mode(0o644);
+        b.append_data(&mut h, name, content.as_bytes()).unwrap();
+    }
+    for (name, target) in links.iter().map(|l| (l.0, l.1)).chain([("dossier", "nul.d")]) {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_path(name).unwrap();
+        h.set_link_name_literal(target).unwrap();
+        h.set_cksum();
+        b.append(&h, std::io::empty()).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    if !links_allowed() {
+        assert_eq!(done.skipped, 5);
+        return;
+    }
+    let found = tree(&out);
+    assert_eq!(done.skipped, 0, "{found}");
+    // Le lien porte lui aussi un nom adapté : `nul.d/retour` se trouve dans `_nul.d` sous Windows.
+    let expected: &[&str] = if cfg!(windows) {
+        &["_aux.txt", "_con/x_", "_nul.d/a_b_.txt"]
+    } else {
+        &["aux.txt", "con/x.", "nul.d/a:b?.txt"]
+    };
+    for path in expected {
+        assert!(out.join(path).is_file(), "{path} absent :\n{found}");
+    }
+    for (name, target, content) in links {
+        let link = rarar_core::platform::disk_path(&out, name);
+        let read = fs::read_to_string(&link);
+        if content.is_empty() {
+            // Cible absente de l'archive : le lien existe, sans mener nulle part.
+            assert!(link.symlink_metadata().is_ok_and(|m| m.is_symlink()), "{name} :\n{found}");
+            assert!(read.is_err(), "{name} :\n{found}");
+        } else {
+            assert_eq!(read.ok().as_deref(), Some(content), "{name} vers {target} :\n{found}");
+        }
+        if cfg!(unix) {
+            assert_eq!(fs::read_link(&link).unwrap(), Path::new(target), "cible inchangée");
+        }
+    }
+    assert!(out.join("dossier").is_dir(), "{found}");
+    assert_eq!(fs::read_dir(out.join("dossier")).unwrap().count(), 2);
+}
+
+/// Un lien vers un dossier peut passer par d'autres liens, rangés avant ou après lui dans l'archive.
+#[test]
+fn chained_links_reach_their_folder() {
+    let t = TempDir::new().unwrap();
+    let archive = t.path().join("a.tar");
+    let mut b = tar::Builder::new(fs::File::create(&archive).unwrap());
+    let folders = [("a", "b"), ("b", "c"), ("c", "vrai"), ("d", "c"), ("à travers", "a/sous")];
+    let others = [("vers-fichier", "a/note.txt"), ("boucle1", "boucle2"), ("boucle2", "boucle1")];
+    for (name, target) in folders.iter().chain(&others) {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_path(name).unwrap();
+        h.set_link_name_literal(target).unwrap();
+        h.set_cksum();
+        b.append(&h, std::io::empty()).unwrap();
+    }
+    for name in ["vrai/note.txt", "vrai/sous/note.txt"] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(name.len() as u64);
+        h.set_mode(0o644);
+        b.append_data(&mut h, name, name.as_bytes()).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    if !links_allowed() {
+        assert_eq!(done.skipped, 8);
+        return;
+    }
+    let found = tree(&out);
+    assert_eq!(done.skipped, 0, "{found}");
+    for (name, _) in folders {
+        let expected = if name == "à travers" { "vrai/sous/note.txt" } else { "vrai/note.txt" };
+        let link = out.join(name);
+        assert!(fs::read_dir(&link).is_ok(), "{name} ne s'ouvre pas :\n{found}");
+        assert_eq!(fs::read_to_string(link.join("note.txt")).ok().as_deref(), Some(expected), "{name} :\n{found}");
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTypeExt;
+            let kind = link.symlink_metadata().unwrap().file_type();
+            assert!(kind.is_symlink_dir(), "{name} n'est pas un lien de dossier :\n{found}");
+        }
+    }
+    assert_eq!(fs::read_to_string(out.join("vers-fichier")).unwrap(), "vrai/note.txt");
+    assert!(out.join("boucle1").symlink_metadata().is_ok_and(|m| m.is_symlink()), "{found}");
+}
+
 #[cfg(unix)]
 #[test]
 fn blocks_escapes_through_links() {
@@ -865,7 +1145,174 @@ fn quarantine_follows_extracted_files() {
     }
 }
 
+/// Équivalent Windows de `quarantine_follows_extracted_files`.
+#[cfg(windows)]
+#[test]
+fn mark_of_the_web_follows_extracted_files() {
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    let archive = t.path().join("a.zip");
+    create(&inputs, &archive, ArchiveFormat::Zip, None).unwrap();
+    let mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    fs::write(format!("{}:Zone.Identifier", archive.display()), mark).unwrap();
+    let out = t.path().join("out");
+    extract(&archive, &out, None).unwrap();
+    for p in ["projet/log.txt", "projet/vide.txt", "projet/src/main.rs"] {
+        let stream = format!("{}:Zone.Identifier", out.join(p).display());
+        assert_eq!(fs::read_to_string(stream).unwrap(), mark, "{p}");
+    }
+    // La marque ne doit pas changer les dates.
+    assert_same_tree(&inputs[0], &out.join("projet"));
+}
+
+/// Des noms courants sous Linux, dangereux ou impossibles sous Windows.
+#[cfg(windows)]
+#[test]
+fn unusual_names_extract_safely() {
+    let t = TempDir::new().unwrap();
+    let archive = t.path().join("a.zip");
+    let mut zw = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+    let names = ["note.txt:cache", "nul.txt", "fin.", "d /x?.log", "A.txt", "a.txt", "...  /haut.txt"];
+    for name in names {
+        zw.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(name.as_bytes()).unwrap();
+    }
+    zw.finish().unwrap();
+    let out = t.path().join("out");
+    let done = extract(&archive, &out, None).unwrap();
+    assert_eq!((done.files_processed, done.skipped), (names.len() as u64, 0));
+    // Lequel des deux « a.txt » reçoit un numéro dépend de l'ordre des threads.
+    let mut found: Vec<_> =
+        fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap().to_lowercase()).collect();
+    found.sort();
+    assert_eq!(found, ["_____", "_nul.txt", "a 2.txt", "a.txt", "d_", "fin_", "note.txt_cache"]);
+    assert_eq!(fs::read_to_string(out.join("d_/x_.log")).unwrap(), "d /x?.log");
+    assert_only(t.path(), &["a.zip", "out"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_locked_file_is_reported() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let t = TempDir::new().unwrap();
+    let file = t.path().join("ouvert.txt");
+    fs::write(&file, "x").unwrap();
+    let _lock = fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+    for format in [ArchiveFormat::Zip, ArchiveFormat::SevenZ, ArchiveFormat::TarGz] {
+        let e = create(std::slice::from_ref(&file), &t.path().join("a"), format, None).unwrap_err();
+        assert_eq!(e.code(), "in_use", "{e}");
+    }
+    assert_only(t.path(), &["ouvert.txt"]);
+}
+
 // ---------------------------------------------------------------- Compatibilité avec d'autres outils
+
+#[cfg(windows)]
+const BSDTAR: &str = r"C:\Windows\System32\tar.exe";
+
+#[cfg(windows)]
+fn succeeds(c: &mut std::process::Command) {
+    let o = c.output().unwrap();
+    assert!(o.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}
+
+#[cfg(windows)]
+fn powershell(script: String) {
+    let script = format!("$ErrorActionPreference='Stop'; {script}");
+    succeeds(std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]));
+}
+
+/// `tar.exe` ne lit que les noms de la page de code de Windows : accents oui, emoji non.
+#[cfg(windows)]
+fn plain_tree(root: &Path) -> PathBuf {
+    let p = root.join("simple/projet");
+    fs::create_dir_all(p.join("dossier")).unwrap();
+    fs::write(p.join("gros.bin"), noise(3 * 1024 * 1024 + 5, 3)).unwrap();
+    fs::write(p.join("dossier/été.txt"), "accents").unwrap();
+    p
+}
+
+/// Équivalent Windows de `system_tools_read_our_archives`.
+#[cfg(windows)]
+#[test]
+fn windows_tools_read_our_archives() {
+    use std::process::Command;
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    // .NET, puis le dossier compressé de l'Explorateur.
+    for level in [CompressionLevel::Store, CompressionLevel::Normal] {
+        let zip = t.path().join(format!("{level:?}.zip"));
+        create_level(&inputs, &zip, ArchiveFormat::Zip, None, level).unwrap();
+        let (net, shell) = (t.path().join(format!("net {level:?}")), t.path().join(format!("shell {level:?}")));
+        fs::create_dir(&shell).unwrap();
+        powershell(format!(
+            "Expand-Archive '{0}' '{1}'; $s = New-Object -ComObject Shell.Application; \
+             $s.NameSpace('{2}').CopyHere($s.NameSpace('{0}').Items(), 0x614)",
+            zip.display(), net.display(), shell.display()
+        ));
+        for out in [net, shell] {
+            for file in ["log.txt", "gros.bin", "vide.txt", "src/main.rs", "src/profond/encore/été à Noël ❤️.txt"] {
+                assert!(fs::read(inputs[0].join(file)).unwrap() == fs::read(out.join("projet").join(file)).unwrap(), "{file} dans {}", out.display());
+            }
+        }
+    }
+    // libarchive, y compris l'AES des ZIP.
+    let plain = plain_tree(t.path());
+    for (name, format, password) in [
+        ("aes.zip", ArchiveFormat::Zip, Some("secret")),
+        ("a.7z", ArchiveFormat::SevenZ, None),
+        ("a.tar", ArchiveFormat::Tar, None),
+        ("a.tar.gz", ArchiveFormat::TarGz, None),
+    ] {
+        let archive = t.path().join(name);
+        create(std::slice::from_ref(&plain), &archive, format, password).unwrap();
+        let out = t.path().join(format!("bsdtar {name}"));
+        fs::create_dir(&out).unwrap();
+        let mut c = Command::new(BSDTAR);
+        c.arg("-xf").arg(&archive);
+        if let Some(p) = password {
+            c.args(["--passphrase", p]);
+        }
+        succeeds(c.arg("-C").arg(&out));
+        assert_same_tree(&plain, &out.join("projet"));
+    }
+}
+
+/// Équivalent Windows de `reads_archives_made_by_system_tools`.
+#[cfg(windows)]
+#[test]
+fn reads_archives_made_by_windows_tools() {
+    use std::process::Command;
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    let net = t.path().join("net.zip");
+    powershell(format!("Compress-Archive '{}' '{}'", inputs[0].display(), net.display()));
+    let out = t.path().join("sortie net");
+    extract(&net, &out, None).unwrap();
+    assert!(fs::read(out.join("projet/gros.bin")).unwrap() == fs::read(inputs[0].join("gros.bin")).unwrap());
+    assert!(out.join("projet/src/profond/encore/été à Noël ❤️.txt").exists());
+
+    let plain = plain_tree(t.path());
+    for (name, options, password) in [
+        ("bsd.7z", &[][..], None),
+        ("bsd.tar", &[], None),
+        ("bsd.tar.gz", &[], None),
+        ("bsd.zip", &[], None),
+        ("zipcrypto.zip", &["--options", "zip:encryption=traditional", "--passphrase", "secret"], Some("secret")),
+        ("aes.zip", &["--options", "zip:encryption=aes256", "--passphrase", "secret"], Some("secret")),
+    ] {
+        let archive = t.path().join(name);
+        succeeds(Command::new(BSDTAR).arg("-a").args(options).arg("-cf").arg(&archive).arg("projet").current_dir(t.path().join("simple")));
+        let out = t.path().join(format!("sortie {name}"));
+        extract(&archive, &out, password).unwrap_or_else(|e| panic!("{name} : {e}"));
+        assert_same_tree(&plain, &out.join("projet"));
+        assert_only(&out, &["projet"]);
+        if password.is_some() {
+            assert!(matches!(extract(&archive, &t.path().join("non"), None), Err(Error::PasswordRequired)));
+            assert!(matches!(extract(&archive, &t.path().join("non"), Some("faux")), Err(Error::InvalidPassword)));
+        }
+    }
+}
 
 /// Les archives doivent s'ouvrir ailleurs que dans RARAR.
 #[cfg(target_os = "macos")]

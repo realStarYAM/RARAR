@@ -135,6 +135,8 @@ fn io_code(e: &io::Error) -> &'static str {
         io::ErrorKind::PermissionDenied => "permission",
         io::ErrorKind::ReadOnlyFilesystem => "read_only",
         io::ErrorKind::NotFound => "not_found",
+        // Windows : fichier ouvert ou verrouillé par un autre programme.
+        _ if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) => "in_use",
         _ => "io",
     }
 }

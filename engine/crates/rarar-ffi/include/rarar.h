@@ -23,6 +23,10 @@ void rarar_string_free(char *string);
  * `password` peut être NULL. Bloquant : à appeler hors du thread principal. */
 char *rarar_list(const char *path, const char *password);
 
+/* Aperçu borné d'un fichier de l'archive, sans rien écrire sur le disque :
+ * {"ok": {"kind": "text" | "image" | "binary", ...}} ou {"error": {...}}. Bloquant. */
+char *rarar_preview(const char *path, const char *entry, const char *password);
+
 /* Lance un travail dans son propre thread, et rend la main aussitôt.
  * {"kind": "create",  "options": {...}}
  * {"kind": "extract", "options": {...}}

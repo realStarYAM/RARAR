@@ -84,6 +84,8 @@ struct Clock {
     started: Instant,
     paused_at: Option<Instant>,
     paused_total: Duration,
+    /// Octets et travail au début de la pause.
+    paused_work: (u64, u64),
     /// (secondes actives, octets, travail)
     samples: VecDeque<(f64, u64, u64)>,
 }
@@ -99,7 +101,7 @@ pub struct ProgressTracker {
     operation: String,
     files_done: AtomicU64,
     files_total: AtomicU64,
-    bytes_done: AtomicU64,
+    bytes_done: Arc<AtomicU64>,
     bytes_total: AtomicU64,
     /// Travail mesuré autrement qu'en octets décompressés : pour un `.tar.gz`, le total
     /// décompressé est inconnu, on suit donc la position de lecture dans l'archive.
@@ -125,7 +127,7 @@ impl ProgressTracker {
             operation: operation.into(),
             files_done: AtomicU64::new(0),
             files_total: AtomicU64::new(0),
-            bytes_done: AtomicU64::new(0),
+            bytes_done: Arc::default(),
             bytes_total: AtomicU64::new(0),
             input_done: AtomicU64::new(0),
             input_total: AtomicU64::new(0),
@@ -134,7 +136,8 @@ impl ProgressTracker {
                 started: Instant::now(),
                 paused_at: None,
                 paused_total: Duration::ZERO,
-                samples: VecDeque::new(),
+                paused_work: (0, 0),
+                samples: VecDeque::from([(0.0, 0, 0)]),
             }),
             current_file: Mutex::new(String::new()),
             callback: None,
@@ -168,18 +171,33 @@ impl ProgressTracker {
         self.emit(false);
     }
 
+    /// Compteur confié à un encodeur qui annonce lui-même ce qu'il a compressé.
+    pub(crate) fn bytes_counter(&self) -> Arc<AtomicU64> {
+        self.bytes_done.clone()
+    }
+
     pub fn inc_input(&self, n: u64) {
         self.input_done.fetch_add(n, Ordering::Relaxed);
     }
 
     /// Fige ou relance l'horloge, pour que la pause ne fausse ni la vitesse ni le temps restant.
     pub fn set_paused(&self, paused: bool) {
+        let bytes = self.bytes_done();
+        let work = (bytes, self.work(bytes).0);
         let Ok(mut clock) = self.clock.lock() else { return };
         match (paused, clock.paused_at) {
-            (true, None) => clock.paused_at = Some(Instant::now()),
+            (true, None) => {
+                clock.paused_at = Some(Instant::now());
+                clock.paused_work = work;
+            }
             (false, Some(at)) => {
                 clock.paused_total += at.elapsed();
                 clock.paused_at = None;
+                // Les blocs déjà commencés se terminent pendant la pause, horloge arrêtée : les
+                // compter dans la mesure donnerait une vitesse imaginaire.
+                let (b0, w0) = clock.paused_work;
+                let (b, w) = (work.0.saturating_sub(b0), work.1.saturating_sub(w0));
+                clock.samples.iter_mut().for_each(|s| (s.1, s.2) = (s.1 + b, s.2 + w));
             }
             _ => {}
         }
@@ -201,15 +219,18 @@ impl ProgressTracker {
         self.clock.lock().map(|c| c.active()).unwrap_or_default()
     }
 
+    /// Travail fait et total, dans l'unité qui permet de mesurer l'avancement.
+    fn work(&self, bytes_done: u64) -> (u64, u64) {
+        match self.input_total.load(Ordering::Relaxed) {
+            0 => (bytes_done, self.bytes_total.load(Ordering::Relaxed)),
+            total => (self.input_done.load(Ordering::Relaxed), total),
+        }
+    }
+
     pub fn snapshot(&self) -> ProgressEvent {
         let bytes_done = self.bytes_done();
         let bytes_total = self.bytes_total.load(Ordering::Relaxed);
-        let input_total = self.input_total.load(Ordering::Relaxed);
-        let (work, total) = if input_total > 0 {
-            (self.input_done.load(Ordering::Relaxed), input_total)
-        } else {
-            (bytes_done, bytes_total)
-        };
+        let (work, total) = self.work(bytes_done);
 
         let mut clock = self.clock.lock().unwrap_or_else(|e| e.into_inner());
         let paused = clock.paused_at.is_some();
@@ -221,10 +242,7 @@ impl ProgressTracker {
             }
         }
         // Tant que la fenêtre n'est pas remplie, la mesure part du début de l'opération.
-        let (t0, b0, w0) = match clock.samples.front() {
-            Some(&s) if now >= WINDOW => s,
-            _ => (0.0, 0, 0),
-        };
+        let (t0, b0, w0) = clock.samples.front().copied().unwrap_or_default();
         let span = (now - t0).max(1e-3);
         let speed = bytes_done.saturating_sub(b0) as f64 / span;
         let work_rate = work.saturating_sub(w0) as f64 / span;
@@ -278,6 +296,11 @@ impl<'a, R> TrackedReader<'a, R> {
     /// Compte des octets décompressés (création d'archive).
     pub fn source(inner: R, tracker: &'a ProgressTracker, cancel: &'a CancelToken) -> Self {
         Self { inner, cancel, count: Box::new(|n| tracker.inc_bytes(n)) }
+    }
+
+    /// Ne compte rien : l'encodeur annonce lui-même son avancement.
+    pub fn uncounted(inner: R, tracker: &'a ProgressTracker, cancel: &'a CancelToken) -> Self {
+        Self { inner, cancel, count: Box::new(|_| tracker.emit(false)) }
     }
 
     /// Compte la position de lecture dans l'archive (formats sans total annoncé).
@@ -341,6 +364,7 @@ mod tests {
         t.set_totals(1, 1000);
         t.inc_bytes(250);
         started_ago(&t, 100);
+        t.set_paused(true);
         t.clock.lock().unwrap().paused_at = Some(Instant::now() - Duration::from_secs(97));
         assert!(t.snapshot().paused);
         t.set_paused(false);
@@ -348,6 +372,21 @@ mod tests {
         assert!(!e.paused);
         assert_near(e.elapsed_ms as f64, 3000.0);
         assert_near(e.eta_ms.unwrap() as f64, 9000.0);
+    }
+
+    #[test]
+    fn work_finished_during_a_pause_does_not_count_as_speed() {
+        let t = ProgressTracker::silent("test");
+        t.set_totals(1, 1000);
+        t.inc_bytes(100);
+        started_ago(&t, 2);
+        t.set_paused(true);
+        t.inc_bytes(500);
+        t.set_paused(false);
+        let e = t.snapshot();
+        assert_eq!(e.percent, Some(60.0));
+        assert_near(e.speed, 50.0);
+        assert_near(e.eta_ms.unwrap() as f64, 8000.0);
     }
 
     #[test]

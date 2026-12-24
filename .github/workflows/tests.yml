@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Tout tient sur une seule machine : GitHub manque de Mac ARM, et annule une tâche restée
+  # Tout ce qui concerne macOS tient sur une seule machine : GitHub manque de Mac ARM, et annule une tâche restée
   # 15 minutes sans en recevoir un.
   mac:
     name: Moteur, app et RARAR.dmg
@@ -69,4 +69,77 @@ jobs:
           path: |
             dist/RARAR.dmg
             dist/RARAR.dmg.sha256
+          if-no-files-found: error
+
+  # Le même travail sur un vrai PC x64 et un vrai PC ARM64 : tests, paquets, puis installation et
+  # essai de la fenêtre avec les paquets qui seront publiés.
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, machine: windows-2025, cible: x86_64-pc-windows-msvc }
+          - { arch: arm64, machine: windows-11-arm, cible: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: windows-${{ matrix.arch }}-${{ hashFiles('engine/Cargo.lock') }}
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Préparer Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --target ${{ matrix.cible }} && rustup default stable && rustc -vV
+      - name: Contrôler l'architecture de la machine
+        run: rustc -vV | grep 'host. ${{ matrix.cible }}'
+      - name: Analyse du moteur
+        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
+        working-directory: engine
+      - name: Tests du moteur
+        run: cargo test --locked 2>&1 | tee ../moteur.log
+        working-directory: engine
+      # La suite tourne même si une étape échoue, pour voir tous les défauts d'un coup. Les paquets, eux,
+      # ne sont gardés que si tout est vert.
+      - name: Construction des paquets
+        id: paquets
+        if: ${{ !cancelled() }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/package.ps1 -Arch ${{ matrix.arch }} 2>&1 | tee paquet.log
+      - name: Tests de l'app
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: dotnet test windows/RARAR.Tests/RARAR.Tests.csproj 2>&1 | tee app.log
+      - name: Installer, mettre à jour et désinstaller (EXE, portable, MSIX)
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/installeurs.ps1 -Arch ${{ matrix.arch }} -Machine 2>&1 | tee installeurs.log
+      - name: Essayer la fenêtre de la version portable
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: >
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows/tests/session-ordinaire.ps1 windows/tests/interface.ps1 -Saisie
+          -App windows/dist/${{ matrix.arch }}/portable/RARAR
+          -Outil engine/target/${{ matrix.cible }}/release/rarar.exe -Sortie captures 2>&1 | tee interface.log
+      - name: Résumé de l'échec
+        if: failure()
+        run: .github/resume-erreurs.sh
+      - name: Journaux complets
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: journaux-windows-${{ matrix.arch }}
+          path: '*.log'
+      - name: Captures de la fenêtre
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captures-windows-${{ matrix.arch }}
+          path: captures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RARAR-Windows-${{ matrix.arch }}
+          path: dist/RARAR-Windows-*
           if-no-files-found: error

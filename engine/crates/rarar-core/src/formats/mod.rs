@@ -179,7 +179,7 @@ pub fn collect_inputs(inputs: &[PathBuf], exclude_junk: bool) -> Result<Inputs> 
     let mut out = Inputs { items: Vec::new(), total_bytes: 0, file_count: 0, skipped: 0 };
     let mut seen = HashSet::new();
 
-    for input in inputs {
+    for input in &expand_drives(inputs)? {
         fs::symlink_metadata(input).map_err(Error::file(input))?;
         // Chemin absolu, pour que « . » ou « ../x » aient un vrai nom.
         let input = match (input.parent(), input.file_name()) {
@@ -210,13 +210,12 @@ pub fn collect_inputs(inputs: &[PathBuf], exclude_junk: bool) -> Result<Inputs> 
                 true => root.clone(),
                 false => format!("{root}/{}", archive_name(&tail.to_string_lossy())),
             };
-            let meta = entry.metadata().map_err(|e| Error::File {
-                path: path.to_path_buf(),
-                source: e.into(),
-            })?;
+            // `entry.metadata()` reprend sous Windows ce que dit la liste du dossier, parfois en retard sur le
+            // fichier lui-même : sa taille y vaut encore zéro tant qu'un programme le garde ouvert.
+            let meta = fs::symlink_metadata(path).map_err(Error::file(path))?;
             let kind = if meta.is_symlink() {
                 let target = fs::read_link(path).map_err(Error::file(path))?;
-                InputKind::Symlink(target.to_string_lossy().into_owned())
+                InputKind::Symlink(archive_separators(&target.to_string_lossy()))
             } else if meta.is_dir() {
                 InputKind::Dir
             } else if meta.is_file() {
@@ -248,8 +247,35 @@ pub fn collect_inputs(inputs: &[PathBuf], exclude_junk: bool) -> Result<Inputs> 
 /// Nom d'entrée : séparateur `/` et accents composés (NFC), que Windows affiche correctement.
 fn archive_name(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    let name = if cfg!(windows) { name.replace('\\', "/") } else { name.to_owned() };
-    name.nfc().collect()
+    archive_separators(name).nfc().collect()
+}
+
+fn archive_separators(path: &str) -> String {
+    if cfg!(windows) { path.replace('\\', "/") } else { path.to_owned() }
+}
+
+/// Un disque entier (`E:\`, `/`) n'a pas de nom : on prend ce qu'il contient.
+fn expand_drives(inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        if !input.has_root() || input.file_name().is_some() {
+            out.push(input.clone());
+            continue;
+        }
+        let mut items = Vec::new();
+        for item in fs::read_dir(input).map_err(Error::file(input))? {
+            items.push(item.map_err(Error::file(input))?.path());
+        }
+        items.retain(|p| !p.file_name().is_some_and(|n| is_drive_service(&n.to_string_lossy())));
+        items.sort();
+        out.extend(items);
+    }
+    Ok(out)
+}
+
+/// Dossiers de Windows, illisibles même pour le propriétaire du disque.
+fn is_drive_service(name: &str) -> bool {
+    ["System Volume Information", "$RECYCLE.BIN"].iter().any(|s| s.eq_ignore_ascii_case(name))
 }
 
 fn is_junk(name: &str) -> bool {
