@@ -20,6 +20,10 @@ pub enum Theme {
 #[serde(default)]
 pub struct Prefs {
     pub theme: Theme,
+    /// Un des 25 thèmes du moteur. Aucun : l'apparence du système, selon `theme`.
+    pub style: Option<String>,
+    /// Transparences, ombres, lueurs et animations des thèmes.
+    pub effects: bool,
     pub reveal_when_done: bool,
     pub exclude_junk: bool,
     pub extract_on_open: bool,
@@ -33,6 +37,8 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            style: None,
+            effects: true,
             reveal_when_done: true,
             exclude_junk: true,
             extract_on_open: false,
@@ -90,7 +96,7 @@ mod tests {
     fn preferences_survive_damage() {
         let t = tempfile::TempDir::new().unwrap();
         let file = t.path().join("r/reglages.json");
-        let prefs = Prefs { theme: Theme::Dark, format: ArchiveFormat::SevenZ, ..Prefs::default() };
+        let prefs = Prefs { theme: Theme::Dark, style: Some("ocean".into()), effects: false, format: ArchiveFormat::SevenZ, ..Prefs::default() };
         prefs.save_to(&file).unwrap();
         assert_eq!(Prefs::load_from(&file), prefs);
         fs::write(&file, r#"{"theme":"light"}"#).unwrap();

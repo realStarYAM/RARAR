@@ -16,9 +16,11 @@ public sealed partial class HomeView : UserControl
     {
         this.model = model;
         InitializeComponent();
-        Panel.ScaleTransition = new() { Duration = TimeSpan.FromMilliseconds(200) };
-        LeftArrow.TranslationTransition = new() { Duration = TimeSpan.FromMilliseconds(250) };
-        RightArrow.TranslationTransition = new() { Duration = TimeSpan.FromMilliseconds(250) };
+        Panel.ScaleTransition = new() { Duration = Styler.Motion(200) };
+        LeftArrow.TranslationTransition = new() { Duration = Styler.Motion(250) };
+        RightArrow.TranslationTransition = new() { Duration = Styler.Motion(250) };
+        if (Styler.Current is { } style) Panel.CornerRadius = new(style.Radius);
+        Styler.CastShadow(Shade, Panel);
         // Centré dans la fenêtre, et défilant seulement si elle est trop basse.
         Scroller.SizeChanged += (_, e) => Center.MinHeight = e.NewSize.Height;
         model.Operations.CollectionChanged += OnOperationsChanged;

@@ -74,6 +74,25 @@ struct ScreenshotTests {
         NSApp.appearance = nil
     }
 
+    /// Chaque style, sur l'accueil et sur une archive.
+    @Test func everyStyle() async throws {
+        let window = try #require(await waitForWindow())
+        window.setContentSize(NSSize(width: 980, height: 640))
+        ActiveLook.enable()
+        defer {
+            UserDefaults.standard.removeObject(forKey: Preferences.style)
+            model.goHome()
+        }
+        for style in Engine.styles {
+            UserDefaults.standard.set(style.id, forKey: Preferences.style)
+            model.goHome()
+            try await shot(window, "style-\(style.id)-1-accueil", wait: 0.6)
+            model.open(demo.appending(path: "Voyage.zip"))
+            _ = try #require(await waitForArchive())
+            try await shot(window, "style-\(style.id)-2-archive", wait: 0.6)
+        }
+    }
+
     /// Ouvre les vraies fenêtres, par les menus.
     @Test func smallWindows() async throws {
         _ = try #require(await waitForWindow())

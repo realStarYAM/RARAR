@@ -116,10 +116,10 @@ def click(name, *roles, button=1, count=1):
     time.sleep(0.3)
 
 
-def press(name):
+def press(name, role=Atspi.Role.PUSH_BUTTON):
     """Active un bouton comme un lecteur d'écran. GTK décale la position des plus petits."""
     time.sleep(0.4)
-    assert element(name, Atspi.Role.PUSH_BUTTON).get_action_iface().do_action(0)
+    assert element(name, role).get_action_iface().do_action(0)
     time.sleep(0.3)
 
 
@@ -213,6 +213,25 @@ capture("sombre-accueil")
 dark = pixel(30, 400)
 assert light > 200 and dark < 80, f"clair : {light}, sombre : {dark}"
 step("thèmes clair et sombre")
+
+# ---- Styles : appliqués et enregistrés dès le clic, puis relus au prochain lancement
+key("ctrl+comma")
+for name, chosen in [("Windows 95", "windows-95"), ("Liquid Glass", "liquid-glass"), ("Cyberpunk", "cyberpunk")]:
+    before = pixel(30, 400)
+    press(name, Atspi.Role.TOGGLE_BUTTON)
+    wait(lambda: json.loads(settings.read_text())["style"] == chosen, f"style {name} enregistré")
+    wait(lambda: abs(pixel(30, 400) - before) > 15, f"style {name} appliqué sans fermer les réglages")
+capture("style-reglages")
+key("Escape")
+gone("Effets visuels")
+key("ctrl+comma")
+press("Classique", Atspi.Role.TOGGLE_BUTTON)
+wait(lambda: json.loads(settings.read_text())["style"] is None, "retour à l'apparence classique")
+key("Escape")
+gone("Effets visuels")
+time.sleep(0.5)
+assert abs(pixel(30, 400) - dark) < 5, "le mode sombre d'avant n'est pas revenu"
+step("styles : aperçu instantané, sauvegarde et retour au classique")
 
 # ---- Archive : navigation, aperçus, recherche
 hand_over("--ouvrir", archive)
@@ -364,18 +383,19 @@ assert not list((root / "cache/rarar").glob("*")), "fichiers temporaires oublié
 step("fermeture en plein travail, sans fichier temporaire oublié")
 
 # ---- Réglage « extraire aussitôt », appliqué au double-clic
-write_settings(theme="light", extract_on_open=True)
+write_settings(theme="light", style="ocean", extract_on_open=True)
 running = launch(archive)
 see("Projet.zip est extraite")
-capture("clair-extraite")
+wait(lambda: 10 < pixel(30, 400) < 80, "style enregistré, au lancement")
+capture("style-extraite")
 hand_over("--ouvrir", archive)
 see("Lisez-moi.txt")
 click("Lisez-moi.txt")
 see("Bonjour depuis l’archive.")
-capture("clair-archive")
+capture("style-archive")
 key("ctrl+q")
 running.wait(timeout=20)
-step("ouverture par double-clic")
+step("ouverture par double-clic, avec le style enregistré")
 complaints.seek(0)
 found = [line for line in complaints if "WARNING" in line and "Locale not supported" not in line or "CRITICAL" in line or "panicked" in line]
 assert not found, "".join(found)

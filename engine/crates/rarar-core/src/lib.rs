@@ -13,6 +13,7 @@ pub mod platform;
 pub mod preview;
 pub mod progress;
 pub mod security;
+pub mod themes;
 
 pub use detect::{archive_folder_stem, detect_by_extension, detect_format};
 pub use error::{Error, Result};

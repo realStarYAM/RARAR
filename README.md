@@ -36,6 +36,9 @@ en Rust et utilise tous les cœurs du processeur.
   Nemo, Dolphin et Thunar, ouverture par double-clic.
 - Aucun fichier n'est jamais écrasé : si un nom est pris, le nouveau est numéroté.
 - Modes clair et sombre.
+- 25 styles au choix, les mêmes sur les trois systèmes : Liquid Glass, Fluent Design, GNOME / Adwaita, Windows 95,
+  Cyberpunk, Nord, Kabyle… Aperçu immédiat, textes vérifiés pour rester lisibles, effets désactivables. Ces styles
+  s'inspirent d'autres systèmes sans leur être liés ni en reprendre d'images.
 
 | | |
 |---|---|

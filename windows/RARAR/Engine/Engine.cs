@@ -11,6 +11,7 @@ internal static partial class Native
 
     [LibraryImport(Library)] internal static partial nint rarar_version();
     [LibraryImport(Library)] internal static partial void rarar_string_free(nint text);
+    [LibraryImport(Library)] internal static partial nint rarar_themes();
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint rarar_list(string path, string? password);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
@@ -27,6 +28,10 @@ internal static partial class Native
 public static class RararEngine
 {
     public static string Version => Marshal.PtrToStringUTF8(Native.rarar_version()) ?? "";
+
+    /// <summary>Les styles de l'app, dans l'ordre où les montrer.</summary>
+    public static IReadOnlyList<AppStyle> Styles => styles ??= Decode(Native.rarar_themes(), EngineJson.Default.Styles);
+    private static IReadOnlyList<AppStyle>? styles;
 
     /// <summary>Lit le contenu d'une archive, hors du thread de l'interface.</summary>
     public static Task<ArchiveListing> ListAsync(string path, string? password) =>

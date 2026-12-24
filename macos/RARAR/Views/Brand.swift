@@ -10,11 +10,15 @@ extension Color {
 
 /// Fond de la fenêtre : un dégradé discret, qui donne au verre quelque chose à réfracter.
 struct Backdrop: View {
+    var style: AppStyle?
+    @AppStorage(Preferences.effects) private var effects = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        if reduceTransparency {
+        if let style {
+            styled(style, effects: effects && !reduceTransparency).ignoresSafeArea()
+        } else if reduceTransparency {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
         } else {
             MeshGradient(width: 3, height: 3, points: [
@@ -24,6 +28,22 @@ struct Backdrop: View {
             ], colors: scheme == .dark ? dark : light)
             .ignoresSafeArea()
         }
+    }
+
+    /// Le dégradé du style posé sur la matière, et deux lueurs fixes que les cartes laissent voir.
+    private func styled(_ style: AppStyle, effects: Bool) -> some View {
+        ZStack {
+            if effects, style.material != .solid { WindowMaterial(material: style.material == .acrylic ? .popover : .underWindowBackground) }
+            style.backdrop(opacity: effects ? style.opacity / 100 : 1)
+            if effects, style.background[0] != style.background[1] {
+                glow(style.signature[0], at: UnitPoint(x: 0.12, y: 0.08))
+                glow(style.signature[1], at: UnitPoint(x: 0.90, y: 0.94))
+            }
+        }
+    }
+
+    private func glow(_ color: String, at center: UnitPoint) -> some View {
+        EllipticalGradient(colors: [Color(hex: color).opacity(0.20), Color(hex: color).opacity(0)], center: center, endRadiusFraction: 0.45)
     }
 
     private var light: [Color] {
@@ -48,6 +68,7 @@ struct Backdrop: View {
 /// La signature de RARAR : une compression avance des deux bords vers le centre, comme les
 /// flèches du logo ; une extraction s'ouvre du centre vers les bords.
 struct SignatureProgress: View {
+    @Environment(\.appStyle) private var style
     let kind: Operation.Kind
     /// Entre 0 et 1, `nil` si le total est inconnu.
     let value: Double?
@@ -90,6 +111,6 @@ struct SignatureProgress: View {
     }
 
     private func fill(from edge: UnitPoint) -> some View {
-        LinearGradient(colors: [.indigoGlow, .cyanGlow], startPoint: edge, endPoint: edge == .leading ? .trailing : .leading)
+        LinearGradient(colors: style.map { $0.signature.map { Color(hex: $0) } } ?? [.indigoGlow, .cyanGlow], startPoint: edge, endPoint: edge == .leading ? .trailing : .leading)
     }
 }

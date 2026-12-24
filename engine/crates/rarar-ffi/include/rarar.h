@@ -19,6 +19,9 @@ const char *rarar_version(void);
 
 void rarar_string_free(char *string);
 
+/* Les thèmes de l'app, dans l'ordre où les montrer : [{"id", "name", "dark", "background", ...}, ...]. */
+char *rarar_themes(void);
+
 /* Contenu d'une archive : {"ok": {...}} ou {"error": {"code", "message"}}.
  * `password` peut être NULL. Bloquant : à appeler hors du thread principal. */
 char *rarar_list(const char *path, const char *password);

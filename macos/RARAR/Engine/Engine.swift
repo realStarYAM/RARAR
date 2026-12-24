@@ -5,6 +5,9 @@ import Foundation
 nonisolated enum Engine {
     static var version: String { String(cString: rarar_version()) }
 
+    /// Les styles de l'app, dans l'ordre où les montrer.
+    static let styles: [AppStyle] = (try? decode(rarar_themes())) ?? []
+
     /// Lit le contenu d'une archive. Peut être long : à appeler hors du thread principal.
     static func list(_ url: URL, password: String?) throws -> ArchiveListing {
         struct Reply: Decodable {

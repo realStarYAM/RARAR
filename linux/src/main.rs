@@ -10,6 +10,7 @@ mod operation;
 mod prefs;
 mod request;
 mod text;
+mod theme;
 mod tree;
 mod views;
 

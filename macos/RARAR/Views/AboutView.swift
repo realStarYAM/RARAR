@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Les crédits des projets d'origine sont dans la fenêtre « Licences et crédits » (menu Aide).
 struct AboutView: View {
+    @Environment(\.appStyle) private var style
     private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
 
     var body: some View {
@@ -24,7 +25,7 @@ struct AboutView: View {
         .padding(.top, 12)
         .padding(.bottom, 32)
         .frame(width: 420)
-        .containerBackground(for: .window) { Backdrop() }
+        .containerBackground(for: .window) { Backdrop(style: style) }
     }
 }
 

@@ -14,6 +14,7 @@ use crate::engine::{self, Failure, Request as Work};
 use crate::extracted;
 use crate::operation::{Kind, Operation};
 use crate::prefs::{Prefs, Theme};
+use crate::theme;
 use crate::request::{Action, Request, is_archive};
 use crate::tree::{Archive, Item, Tree};
 use crate::views::archive::ArchiveView;
@@ -49,7 +50,7 @@ pub struct App {
 
 impl App {
     pub fn new(application: &adw::Application) -> Rc<Self> {
-        let host = adw::Bin::builder().vexpand(true).build();
+        let host = adw::Bin::builder().vexpand(true).css_classes(["corps"]).build();
         let title = adw::WindowTitle::new("RARAR", "");
         let back = icon_button("go-previous-symbolic", "Retour");
         back.set_action_name(Some("win.back"));
@@ -114,6 +115,11 @@ impl App {
             inhibited: Cell::new(0),
         });
         this.apply_theme();
+        adw::StyleManager::default().connect_high_contrast_notify(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.apply_theme()
+        ));
         this.add_actions();
         this.accept_drops();
         this.watch_width();
@@ -137,11 +143,13 @@ impl App {
     // ---- Apparence
 
     pub fn apply_theme(&self) {
-        adw::StyleManager::default().set_color_scheme(match self.prefs.borrow().theme {
+        let prefs = self.prefs.borrow();
+        let otherwise = match prefs.theme {
             Theme::System => adw::ColorScheme::Default,
             Theme::Light => adw::ColorScheme::ForceLight,
             Theme::Dark => adw::ColorScheme::ForceDark,
-        });
+        };
+        theme::apply(prefs.style.as_deref().and_then(rarar_core::themes::theme), prefs.effects, otherwise);
     }
 
     pub fn change_prefs(&self, change: impl FnOnce(&mut Prefs)) {
