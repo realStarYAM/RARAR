@@ -10,8 +10,6 @@ use std::{env, fs};
 
 use gtk::glib;
 
-const LOGO: &[u8] = include_bytes!("../../macos/RARAR/Assets.xcassets/Logo.imageset/Logo.png");
-
 /// (emplacement dans `share`, contenu). `@RARAR@` : la commande, écrite selon les règles du fichier.
 const FILES: [(&str, &str); 10] = [
     ("applications/io.github.realstaryam.RARAR.desktop", include_str!("../data/io.github.realstaryam.RARAR.desktop")),
@@ -26,7 +24,17 @@ const FILES: [(&str, &str); 10] = [
     ("Thunar/sendto/rarar-compresser.desktop", include_str!("../data/thunar/rarar-compresser.desktop")),
 ];
 
-const ICON: &str = "icons/hicolor/512x512/apps/io.github.realstaryam.RARAR.png";
+/// Le logo, et sa version d'une seule couleur, que GNOME affiche en petit dans les notifications.
+const ICONS: [(&str, &[u8]); 2] = [
+    (
+        "icons/hicolor/512x512/apps/io.github.realstaryam.RARAR.png",
+        include_bytes!("../../macos/RARAR/Assets.xcassets/Logo.imageset/Logo.png"),
+    ),
+    (
+        "icons/hicolor/symbolic/apps/io.github.realstaryam.RARAR-symbolic.svg",
+        include_bytes!("../data/io.github.realstaryam.RARAR-symbolic.svg"),
+    ),
+];
 
 /// Le programme à lancer : l'AppImage elle-même, pas ce qu'elle contient.
 fn program() -> io::Result<PathBuf> {
@@ -65,19 +73,23 @@ pub fn remove() -> io::Result<()> {
     Ok(())
 }
 
-/// L'AppImage a été déplacée : ses menus suivent.
+/// L'AppImage a été déplacée ou remplacée par une autre version : ses menus et ses icônes suivent.
 pub fn refresh() {
     let Ok(program) = program() else { return };
     if is_provided_by_system() || !is_installed() {
         return;
     }
-    let share = glib::user_data_dir();
-    let current = fs::read_to_string(share.join(FILES[0].0)).unwrap_or_default();
-    if current != content(FILES[0], &program)
+    if !is_current(&glib::user_data_dir(), &program)
         && let Err(e) = install()
     {
         eprintln!("RARAR : menus non mis à jour : {e}");
     }
+}
+
+fn is_current(share: &Path, program: &Path) -> bool {
+    let same = |path: &str, bytes: &[u8]| fs::read(share.join(path)).is_ok_and(|found| found == bytes);
+    FILES.iter().all(|file| same(file.0, content(*file, program).as_bytes()))
+        && ICONS.iter().all(|(path, bytes)| same(path, bytes))
 }
 
 fn content((path, text): (&str, &str), program: &Path) -> String {
@@ -116,11 +128,11 @@ fn install_in(share: &Path, program: &Path) -> io::Result<()> {
         let mode = if file.0.starts_with("kio/") { 0o755 } else { 0o644 };
         write(file.0, content(file, program).as_bytes(), mode)?;
     }
-    write(ICON, LOGO, 0o644)
+    ICONS.iter().try_for_each(|(path, bytes)| write(path, bytes, 0o644))
 }
 
 fn remove_from(share: &Path) -> io::Result<()> {
-    for path in FILES.iter().map(|f| f.0).chain([ICON]) {
+    for path in FILES.iter().map(|f| f.0).chain(ICONS.map(|i| i.0)) {
         match fs::remove_file(share.join(path)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
@@ -151,11 +163,33 @@ mod tests {
         }
         let desktop = fs::read_to_string(t.path().join(FILES[0].0)).unwrap();
         assert!(desktop.contains(r#"Exec="/chez moi/100 %% \\$HOME/RARAR.AppImage" %F"#), "{desktop}");
-        assert!(t.path().join(ICON).is_file());
+        for (path, bytes) in ICONS {
+            assert_eq!(fs::read(t.path().join(path)).unwrap(), bytes, "{path}");
+        }
         remove_from(t.path()).unwrap();
         remove_from(t.path()).unwrap();
+        for (path, _) in ICONS {
+            assert!(!t.path().join(path).exists(), "{path}");
+        }
         let left: Vec<_> = fs::read_dir(t.path().join("applications")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left, ["autre.desktop"]);
+    }
+
+    /// Une version plus ancienne, au même endroit : un fichier ajouté ou modifié depuis doit être installé.
+    #[test]
+    fn older_menus_are_noticed() {
+        let t = tempfile::TempDir::new().unwrap();
+        let program = Path::new("/apps/RARAR.AppImage");
+        for path in FILES.iter().map(|f| f.0).chain(ICONS.map(|i| i.0)) {
+            install_in(t.path(), program).unwrap();
+            assert!(is_current(t.path(), program));
+            fs::write(t.path().join(path), "ancien").unwrap();
+            assert!(!is_current(t.path(), program), "{path} modifié");
+            fs::remove_file(t.path().join(path)).unwrap();
+            assert!(!is_current(t.path(), program), "{path} absent");
+        }
+        install_in(t.path(), program).unwrap();
+        assert!(!is_current(t.path(), Path::new("/ailleurs/RARAR.AppImage")));
     }
 
     /// GLib doit retrouver exactement le chemin de départ.

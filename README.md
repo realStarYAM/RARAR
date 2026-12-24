@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Télécharger pour Windows, macOS et Linux</b></a> ·
-  <a href="docs/versions/2.1.0.md">Nouveautés</a> ·
+  <a href="docs/versions/2.1.1.md">Nouveautés</a> ·
   <a href="NOTICE.md">Licences et crédits</a>
 </p>
 

@@ -32,7 +32,9 @@ menus() {
         kio/servicemenus/rarar-archives.desktop Thunar/sendto/rarar-compresser.desktop; do
         grep -qF "$2" "$1/$fichier" || echoue "$fichier ne lance pas $2"
     done
-    [ -s "$1/icons/hicolor/512x512/apps/$id.png" ] || echoue "icône absente"
+    for icone in "512x512/apps/$id.png" "symbolic/apps/$id-symbolic.svg"; do
+        [ -s "$1/icons/hicolor/$icone" ] || echoue "icône absente : $icone"
+    done
 }
 
 essai_deb() {
@@ -90,6 +92,14 @@ essai_AppImage() {
     fenetre "$copie" appimage
     export XDG_DATA_HOME="$travail/donnees"
     "$copie" --integrer
+    menus "$XDG_DATA_HOME" "$copie"
+    # Une AppImage plus récente, au même endroit : à l'ouverture, elle complète les menus de l'ancienne.
+    icone=$XDG_DATA_HOME/icons/hicolor/symbolic/apps/$id-symbolic.svg
+    rm "$icone"
+    session=$(mktemp -d "$travail/session.XXX")
+    # shellcheck disable=SC2016
+    XDG_RUNTIME_DIR=$session GDK_BACKEND=x11 GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a bash -c '
+        "$1" & for _ in {1..150}; do [ ! -s "$2" ] || break; sleep .2; done; kill $!; wait $! || true' _ "$copie" "$icone"
     menus "$XDG_DATA_HOME" "$copie"
     "$copie" --retirer
     ! find "$XDG_DATA_HOME" -iname '*rarar*' | grep . || echoue "menus oubliés après le retrait"
