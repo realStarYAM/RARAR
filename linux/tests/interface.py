@@ -8,6 +8,7 @@ Sur un écran virtuel, sans rien toucher aux réglages de la session :
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,17 @@ def tab_to(name):
     wait(lambda: False, f"« {name} » avec la touche Tab", 0)
 
 
+def add_keys():
+    """Donne une touche aux caractères absents du clavier virtuel.
+
+    Sinon xdotool les ajoute au vol et les retire aussitôt : sur une machine chargée, GTK lit la touche trop tard et les perd.
+    """
+    layout = subprocess.check_output(["setxkbmap", "-print"], text=True)
+    layout, done = re.subn(r'(xkb_symbols\s*\{ include "[^"]*")', r"\1 key <FK13> { [ eacute, rightsinglequotemark ] };", layout)
+    assert done == 1, layout
+    subprocess.run(["xkbcomp", "-w", "0", "-", os.environ["DISPLAY"]], input=layout, text=True, check=True)
+
+
 def write(text):
     xdo("type", "--delay", 25, text)
     time.sleep(0.3)
@@ -195,6 +207,7 @@ subprocess.run(["7z", "a", "-bd", f"-p{PASSWORD}", "-mhe=on", str(protected), st
 write_settings(theme="light")
 running = launch()
 see("Déposer une archive ou des fichiers")
+add_keys()  # l'écran virtuel oublie son clavier tant qu'aucune app n'y est ouverte
 time.sleep(0.5)
 capture("clair-accueil")
 light = pixel(30, 400)
