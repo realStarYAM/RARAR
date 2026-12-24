@@ -19,7 +19,7 @@ public static class Fenetre {
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr apres, int x, int y, int l, int h, uint o);
     /* Au-dessus des autres, sans y rester. */
     public static void Montrer(IntPtr w) { SetWindowPos(w, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(w, (IntPtr)(-2), 0, 0, 0, 0, 0x13); }
-    public static bool Reduire(IntPtr w) { return SetWindowPos(w, IntPtr.Zero, 180, 10, 820, 690, 0x14); }
+    public static void Placer(IntPtr w, int x, int y, int l, int h) { SetWindowPos(w, IntPtr.Zero, x, y, l, h, 0x14); }
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int a, out Cadre r, int taille);
     public struct Cadre { public int G, H, D, B; }
@@ -30,7 +30,7 @@ Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
 using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
 /* Joue le rôle de l'Explorateur : un carré d'où l'on fait glisser un fichier, et où l'on en dépose. */
 public class Quai : Form {
-    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé", Cible = "aucune"; public volatile bool Accepte; public Point Milieu; IntPtr poignee;
+    public string Fichier; public volatile string Recu, Vu = "rien", Etat = "jamais commencé", Cible = "aucune"; public volatile bool Accepte, Atteint; public IntPtr Vise; public Point Milieu; IntPtr poignee;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
     protected override void OnMouseDown(MouseEventArgs e) { Etat = "commencé"; Etat = "terminé : " + DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { Fichier }), DragDropEffects.Copy); }
     /* La fenêtre survolée vient de dire si elle accepte : c'est ce que montre le curseur à l'utilisateur. */
@@ -88,8 +88,7 @@ public class Quai : Form {
     public string Degager() {
         for (int i = 0; i < 100; i++) {
             if (GetAsyncKeyState(1) >= 0 && WindowFromPoint(Milieu) == poignee) return null;
-            /* Sur un petit écran, la fenêtre de RARAR recouvre le carré quand elle passe devant. */
-            SetWindowPos(poignee, (IntPtr)(-1), 0, 0, 0, 0, 0x13); Thread.Sleep(50);
+            Thread.Sleep(50);
         }
         string dit = "bouton enfoncé : " + (GetAsyncKeyState(1) < 0) + ", écran " + Screen.PrimaryScreen.Bounds.Size + ", souris " + Cursor.Position;
         return dit + "\n    carré : " + Decrire(poignee) + "\n    dessus : " + Decrire(WindowFromPoint(Milieu)) + "\n  Fenêtres :" + Ordre();
@@ -98,9 +97,11 @@ public class Quai : Form {
     public void Glisser(int x1, int y1, int x2, int y2, bool attendre) {
         var avant = Cursor.Position;
         Aller(x1, y1); Thread.Sleep(200); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250);
+        /* Le clic peut faire passer une autre fenêtre devant RARAR, par exemple l'Explorateur : elle recevrait le fichier. */
+        if (Vise != IntPtr.Zero) { SetWindowPos(Vise, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(Vise, (IntPtr)(-2), 0, 0, 0, 0, 0x13); }
         for (int i = 1; i <= 40; i++) { Aller(x1 + (x2 - x1) * i / 40, y1 + (y2 - y1) * i / 40); Thread.Sleep(20); }
         for (int i = 0; attendre && i < 200 && !Accepte; i++) { Aller(x2 + i % 2 * 4, y2); Thread.Sleep(50); }
-        Thread.Sleep(500); Cible = Decrire(GetAncestor(WindowFromPoint(Cursor.Position), 2)); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
+        Thread.Sleep(500); var dessous = GetAncestor(WindowFromPoint(Cursor.Position), 2); Atteint = dessous == Vise; Cible = Decrire(dessous); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); Cursor.Position = avant;
     }
 }
 '@
@@ -266,15 +267,15 @@ try {
             $quai = [Quai]::Ouvrir("$projet\Budget.csv"); Devant
             try {
                 $r = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                $releve = "à l'ouverture :$([Quai]::Ordre())"; $gene = $quai.Degager()
-                if ($gene) {
-                    $releve += "`n  GÊNE $gene"
-                    [void][Fenetre]::Reduire($script:p.MainWindowHandle); Start-Sleep 1; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$r)
-                    $releve += "`n  après réduction : $($quai.Degager())"
-                }
-                $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($r.G + $r.D) / 2), [int](($r.H + $r.B) / 2), $true)
-                try { [void](Attendre 'Budget.csv' 'ListItem') } catch { $releve += "`n  NON OUVERT" }
-                throw "ENQUÊTE introuvable : glisser $($quai.Etat), accepté : $($quai.Accepte), cible : $($quai.Cible)`n  $releve`n  Fin :$([Quai]::Ordre())`n  Journal : $(Get-Content "$app2\Réglages\releve.txt", "$app2\Réglages\erreur.txt" -Raw -Encoding utf8 -ErrorAction Ignore)"
+                # Sur un petit écran, RARAR couvre le carré : elle se range à côté, le temps de l'essai.
+                [Fenetre]::Placer($script:p.MainWindowHandle, 180, $r.H, [Math]::Min($r.D - $r.G, [Windows.Forms.Screen]::PrimaryScreen.Bounds.Width - 180), $r.B - $r.H); Start-Sleep -Milliseconds 500
+                $c = New-Object Fenetre+Cadre; [void][Fenetre]::GetWindowRect($script:p.MainWindowHandle, [ref]$c)
+                $gene = $quai.Degager(); Exiger (!$gene) "Carré de départ inaccessible, $gene"
+                $quai.Vise = $script:p.MainWindowHandle
+                $quai.Glisser($quai.Milieu.X, $quai.Milieu.Y, [int](($c.G + $c.D) / 2), [int](($c.H + $c.B) / 2), $true)
+                Exiger $quai.Atteint "RARAR introuvable sous la souris au moment de lâcher, le fichier est allé à : $($quai.Cible)`n  Fenêtres :$([Quai]::Ordre())"
+                [Fenetre]::Placer($script:p.MainWindowHandle, $r.G, $r.H, $r.D - $r.G, $r.B - $r.H)
+                try { [void](Attendre 'Budget.csv' 'ListItem') } catch { throw "Glisser $($quai.Etat), accepté : $($quai.Accepte). $_" }
                 [void](Attendre 'Compresser' 'Button')
             } finally { $quai.Finir() }
         }
