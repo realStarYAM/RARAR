@@ -1353,6 +1353,106 @@ fn system_tools_read_our_archives() {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn outil(program: &str, arguments: &[&str], folder: &Path) {
+    let o = std::process::Command::new(program).args(arguments).current_dir(folder).output();
+    let o = o.unwrap_or_else(|e| panic!("{program} est nécessaire à ce test : {e}"));
+    let text = [o.stdout, o.stderr].concat();
+    assert!(o.status.success(), "{program} {arguments:?}\n{}", String::from_utf8_lossy(&text));
+}
+
+/// Équivalent Linux de `system_tools_read_our_archives`.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_tools_read_our_archives() {
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    for (name, format, password) in [
+        ("a.zip", ArchiveFormat::Zip, None),
+        ("aes.zip", ArchiveFormat::Zip, Some("secret")),
+        ("a.7z", ArchiveFormat::SevenZ, None),
+        ("aes.7z", ArchiveFormat::SevenZ, Some("secret")),
+        ("a.tar", ArchiveFormat::Tar, None),
+        ("a.tar.gz", ArchiveFormat::TarGz, None),
+        ("a.tar.zst", ArchiveFormat::TarZst, None),
+    ] {
+        create(&inputs, &t.path().join(name), format, password).unwrap();
+        let out = t.path().join(format!("sortie {name}"));
+        fs::create_dir(&out).unwrap();
+        let archive = format!("../{name}");
+        match (format, password) {
+            (ArchiveFormat::Zip, None) => outil("unzip", &["-q", &archive], &out),
+            (ArchiveFormat::Zip | ArchiveFormat::SevenZ, _) => {
+                outil("7z", &["t", &format!("-p{}", password.unwrap_or_default()), &archive], &out);
+                // 7z ne restaure pas tous les droits : seul le contenu est vérifié, par lui-même.
+                continue;
+            }
+            _ => outil("tar", &["-xpf", &archive], &out),
+        }
+        assert_same_tree(&inputs[0], &out.join("projet"));
+    }
+}
+
+/// Équivalent Linux de `reads_archives_made_by_system_tools`.
+#[cfg(target_os = "linux")]
+#[test]
+fn reads_archives_made_by_linux_tools() {
+    let t = TempDir::new().unwrap();
+    let inputs = sample_tree(t.path());
+    outil("zip", &["-qry", "a.zip", "projet"], t.path());
+    outil("zip", &["-qry", "-P", "secret", "zipcrypto.zip", "projet"], t.path());
+    outil("7z", &["a", "-snl", "a.7z", "projet"], t.path());
+    outil("7z", &["a", "-snl", "-psecret", "-mhe=on", "aes.7z", "projet"], t.path());
+    outil("tar", &["-cf", "a.tar", "projet"], t.path());
+    outil("tar", &["-czf", "a.tgz", "projet"], t.path());
+    outil("tar", &["--zstd", "-cf", "a.tar.zst", "projet"], t.path());
+    for (name, password) in [
+        ("a.zip", None),
+        ("zipcrypto.zip", Some("secret")),
+        ("a.7z", None),
+        ("aes.7z", Some("secret")),
+        ("a.tar", None),
+        ("a.tgz", None),
+        ("a.tar.zst", None),
+    ] {
+        let archive = t.path().join(name);
+        let out = t.path().join(format!("sortie {name}"));
+        extract(&archive, &out, password).unwrap_or_else(|e| panic!("{name} : {e}"));
+        assert_same_tree(&inputs[0], &out.join("projet"));
+        assert_only(&out, &["projet"]);
+        if password.is_some() {
+            assert!(matches!(extract(&archive, &t.path().join("non"), None), Err(Error::PasswordRequired)));
+            assert!(matches!(extract(&archive, &t.path().join("non"), Some("faux")), Err(Error::InvalidPassword)));
+        }
+    }
+}
+
+/// Sous Linux, un nom de fichier n'est pas forcément de l'UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn names_in_an_old_encoding_still_work() {
+    use std::os::unix::ffi::OsStrExt;
+    let latin1 = |s: &[u8]| std::ffi::OsStr::from_bytes(s).to_owned();
+    let t = TempDir::new().unwrap();
+    let folder = t.path().join(latin1(b"\xe9t\xe9"));
+    fs::create_dir(&folder).unwrap();
+    let rar = folder.join(latin1(b"caf\xe9.rar"));
+    fs::copy(data("version.rar"), &rar).unwrap();
+    extract(&rar, &folder.join("rar"), None).unwrap();
+    assert_eq!(fs::read_to_string(folder.join("rar/VERSION")).unwrap(), "unrar-0.4.0");
+
+    let file = folder.join(latin1(b"caf\xe9.txt"));
+    fs::write(&file, "crème").unwrap();
+    for (name, format) in [("a.zip", ArchiveFormat::Zip), ("a.7z", ArchiveFormat::SevenZ), ("a.tar", ArchiveFormat::Tar)] {
+        let archive = folder.join(name);
+        create(std::slice::from_ref(&file), &archive, format, None).unwrap();
+        let out = folder.join(format!("sortie {name}"));
+        assert_eq!(extract(&archive, &out, None).unwrap().files_processed, 1, "{name}");
+        let only = fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(fs::read_to_string(only).unwrap(), "crème", "{name}");
+    }
+}
+
 /// ZIP64 : plus de 65 535 fichiers, puis un fichier de plus de 4 Gio (creux, donc sans place).
 #[test]
 fn zip64_limits() {
@@ -1383,7 +1483,7 @@ fn zip64_limits() {
         let tested =
             test_archive(&archive, None, 0, &ProgressTracker::silent("t"), &CancelToken::new()).unwrap();
         assert_eq!(tested.files_processed as usize, files);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             let o = std::process::Command::new("/usr/bin/unzip").arg("-tqq").arg(&archive).output().unwrap();
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

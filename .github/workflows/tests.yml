@@ -143,3 +143,83 @@ jobs:
           name: RARAR-Windows-${{ matrix.arch }}
           path: dist/RARAR-Windows-*
           if-no-files-found: error
+
+  # Ubuntu 24.04 : les paquets conviennent à ce système et à tous les plus récents. Même travail sur
+  # un vrai x64 et un vrai ARM64, puis installation, essai de la fenêtre et retrait de chaque paquet.
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, machine: ubuntu-24.04, cible: x86_64-unknown-linux-gnu }
+          - { arch: arm64, machine: ubuntu-24.04-arm, cible: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+            linux/target
+          key: linux-${{ matrix.arch }}-${{ hashFiles('engine/Cargo.lock', 'linux/Cargo.lock') }}
+      - name: Installer GTK et les outils d'essai
+        run: >
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends
+          libgtk-4-dev libadwaita-1-dev librsvg2-common adwaita-icon-theme
+          dpkg-dev lintian squashfs-tools patchelf desktop-file-utils appstream shellcheck
+          dbus-daemon xvfb xauth xdotool imagemagick at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-4.0
+          7zip zip unzip zstd shared-mime-info libglib2.0-bin fonts-dejavu-core
+      - name: Préparer Rust
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Contrôler l'architecture de la machine
+        run: rustc -vV | grep 'host. ${{ matrix.cible }}'
+      - name: Analyse du moteur
+        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse.log
+        working-directory: engine
+      - name: Tests du moteur
+        run: cargo test --locked 2>&1 | tee ../moteur.log
+        working-directory: engine
+      - name: Analyse et tests de l'app
+        if: ${{ !cancelled() }}
+        run: |
+          shellcheck package.sh tests/paquets.sh data/installer.sh 2>&1 | tee ../scripts.log
+          cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee ../analyse-app.log
+          cargo test --locked 2>&1 | tee ../app.log
+        working-directory: linux
+      - name: Construction des paquets
+        id: paquets
+        if: ${{ !cancelled() }}
+        run: linux/package.sh 2>&1 | tee paquet.log
+      - name: Installer, essayer et retirer le DEB
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: linux/tests/paquets.sh --installer deb 2>&1 | tee deb.log
+      - name: Installer, essayer et retirer le TAR.GZ
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: linux/tests/paquets.sh tar.gz 2>&1 | tee tar.log
+      - name: Essayer l'AppImage
+        if: ${{ !cancelled() && steps.paquets.outcome == 'success' }}
+        run: linux/tests/paquets.sh AppImage 2>&1 | tee appimage.log
+      - name: Résumé de l'échec
+        if: failure()
+        run: .github/resume-erreurs.sh
+      - name: Journaux complets
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: journaux-linux-${{ matrix.arch }}
+          path: '*.log'
+      - name: Captures de la fenêtre
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captures-linux-${{ matrix.arch }}
+          path: captures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RARAR-Linux-${{ matrix.arch }}
+          path: dist/RARAR-Linux-*
+          if-no-files-found: error

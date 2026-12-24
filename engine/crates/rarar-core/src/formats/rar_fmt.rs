@@ -41,7 +41,9 @@ fn from_wide(s: &[wchar_t]) -> String {
     let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
     #[cfg(windows)]
     return String::from_utf16_lossy(&s[..end]);
+    // `wchar_t` est signé sur Mac et Linux x64, mais déjà un `u32` sur Linux ARM64.
     #[cfg(not(windows))]
+    #[allow(clippy::unnecessary_cast)]
     s[..end].iter().map(|&c| char::from_u32(c as u32).unwrap_or('\u{FFFD}')).collect()
 }
 
@@ -154,10 +156,20 @@ impl<'a> Rar<'a> {
         // SAFETY: des entiers à zéro, des pointeurs nuls et un `Option` de fonction vide.
         let mut data: OpenData = unsafe { std::mem::zeroed() };
         data.arc_name_w = wide.as_ptr();
+        // Un nom Linux n'est pas toujours de l'UTF-8 : UnRAR le reçoit alors tel quel.
+        #[cfg(target_os = "linux")]
+        let raw = {
+            use std::os::unix::ffi::OsStrExt;
+            std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap_or_default()
+        };
+        #[cfg(target_os = "linux")]
+        if path.to_str().is_none() {
+            (data.arc_name, data.arc_name_w) = (raw.as_ptr(), ptr::null());
+        }
         data.open_mode = mode;
         data.callback = Some(callback);
         data.user_data = ctx as sys::LPARAM;
-        // SAFETY: `wide` survit à l'appel, et `ctx` à l'archive.
+        // SAFETY: `wide` et `raw` survivent à l'appel, et `ctx` à l'archive.
         let handle = unsafe { rar_sys::open(&mut data) };
         let rar = Self { handle, flags: data.flags, ctx };
         match data.open_result as c_int {
@@ -213,7 +225,7 @@ impl<'a> Rar<'a> {
     fn process(&mut self, operation: c_int) -> Result<()> {
         // SAFETY: archive ouverte, positionnée sur un en-tête lu par `next`.
         let code = unsafe {
-            sys::RARProcessFileW(self.handle, operation, ptr::null(), ptr::null())
+            rar_sys::process_file(self.handle, operation, ptr::null())
         };
         match code {
             sys::ERAR_SUCCESS => Ok(()),
@@ -234,7 +246,7 @@ impl<'a> Rar<'a> {
         let wide = to_wide(&link.to_string_lossy());
         // SAFETY: archive ouverte, positionnée sur un en-tête ; `wide` survit à l'appel.
         let code = unsafe {
-            sys::RARProcessFileW(self.handle, sys::RAR_EXTRACT, ptr::null(), wide.as_ptr())
+            rar_sys::process_file(self.handle, sys::RAR_EXTRACT, wide.as_ptr())
         };
         let target = std::fs::read_link(&link);
         let _ = std::fs::remove_dir_all(&dir);

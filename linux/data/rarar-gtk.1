@@ -1,0 +1,34 @@
+.TH RARAR-GTK 1 "" "RARAR" "Commandes"
+.SH NOM
+rarar-gtk \- ouvrir, créer et vérifier des archives
+.SH SYNOPSIS
+.B rarar-gtk
+[\fIOPTION\fR] [\fB\-\-\fR] [\fIFICHIER\fR...]
+.SH DESCRIPTION
+RARAR ouvre les archives RAR, ZIP, 7z, TAR, GZ et ZST, et crée des archives ZIP et 7z.
+Sans option, une archive s'ouvre et les autres fichiers sont proposés à la compression.
+.SH OPTIONS
+.TP
+.B \-\-ouvrir
+montrer le contenu de l'archive
+.TP
+.B \-\-extraire
+extraire à côté de l'archive
+.TP
+.B \-\-extraire\-vers
+choisir le dossier d'extraction
+.TP
+.B \-\-verifier
+vérifier que l'archive n'est pas endommagée
+.TP
+.BR \-\-zip ", " \-\-7z
+compresser aussitôt
+.TP
+.B \-\-compresser
+choisir le nom, le format et le mot de passe
+.TP
+.BR \-\-integrer ", " \-\-retirer
+ajouter ou retirer les menus de RARAR pour l'utilisateur
+.TP
+.B \-\-version
+afficher la version

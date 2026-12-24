@@ -1,0 +1,32 @@
+[package]
+name = "rarar-gtk"
+description = "RARAR pour Linux : GTK 4 et Libadwaita"
+version = "2.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Rodrigue", "Adel"]
+
+# À part du moteur : Windows et macOS n'ont ainsi jamais besoin de GTK.
+[workspace]
+
+[dependencies]
+adw = { version = "0.9.2", package = "libadwaita", features = ["v1_5"] }
+base64 = "0.22"
+gtk = { version = "0.11.5", package = "gtk4", features = ["v4_14"] }
+rarar-core = { path = "../engine/crates/rarar-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Le moteur reste optimisé en mode test, sinon les tests durent des minutes.
+[profile.dev.package."*"]
+opt-level = 3

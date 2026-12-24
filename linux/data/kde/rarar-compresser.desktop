@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/octet-stream;inode/directory;
+X-KDE-Submenu=RARAR
+Actions=zip;septz;compresser;
+
+[Desktop Action zip]
+Name=Compresser en ZIP
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --zip -- %F
+
+[Desktop Action septz]
+Name=Compresser en 7z
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --7z -- %F
+
+[Desktop Action compresser]
+Name=Compresser avec des options…
+Icon=io.github.realstaryam.RARAR
+Exec=@RARAR@ --compresser -- %F
