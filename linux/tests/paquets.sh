@@ -32,7 +32,9 @@ menus() {
         kio/servicemenus/rarar-archives.desktop Thunar/sendto/rarar-compresser.desktop; do
         grep -qF "$2" "$1/$fichier" || echoue "$fichier ne lance pas $2"
     done
-    [ -s "$1/icons/hicolor/512x512/apps/$id.png" ] || echoue "icône absente"
+    for icone in "512x512/apps/$id.png" "symbolic/apps/$id-symbolic.svg"; do
+        [ -s "$1/icons/hicolor/$icone" ] || echoue "icône absente : $icone"
+    done
 }
 
 essai_deb() {

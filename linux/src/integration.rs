@@ -10,8 +10,6 @@ use std::{env, fs};
 
 use gtk::glib;
 
-const LOGO: &[u8] = include_bytes!("../../macos/RARAR/Assets.xcassets/Logo.imageset/Logo.png");
-
 /// (emplacement dans `share`, contenu). `@RARAR@` : la commande, écrite selon les règles du fichier.
 const FILES: [(&str, &str); 10] = [
     ("applications/io.github.realstaryam.RARAR.desktop", include_str!("../data/io.github.realstaryam.RARAR.desktop")),
@@ -26,7 +24,17 @@ const FILES: [(&str, &str); 10] = [
     ("Thunar/sendto/rarar-compresser.desktop", include_str!("../data/thunar/rarar-compresser.desktop")),
 ];
 
-const ICON: &str = "icons/hicolor/512x512/apps/io.github.realstaryam.RARAR.png";
+/// Le logo, et sa version d'une seule couleur, que GNOME affiche en petit dans les notifications.
+const ICONS: [(&str, &[u8]); 2] = [
+    (
+        "icons/hicolor/512x512/apps/io.github.realstaryam.RARAR.png",
+        include_bytes!("../../macos/RARAR/Assets.xcassets/Logo.imageset/Logo.png"),
+    ),
+    (
+        "icons/hicolor/symbolic/apps/io.github.realstaryam.RARAR-symbolic.svg",
+        include_bytes!("../data/io.github.realstaryam.RARAR-symbolic.svg"),
+    ),
+];
 
 /// Le programme à lancer : l'AppImage elle-même, pas ce qu'elle contient.
 fn program() -> io::Result<PathBuf> {
@@ -116,11 +124,11 @@ fn install_in(share: &Path, program: &Path) -> io::Result<()> {
         let mode = if file.0.starts_with("kio/") { 0o755 } else { 0o644 };
         write(file.0, content(file, program).as_bytes(), mode)?;
     }
-    write(ICON, LOGO, 0o644)
+    ICONS.iter().try_for_each(|(path, bytes)| write(path, bytes, 0o644))
 }
 
 fn remove_from(share: &Path) -> io::Result<()> {
-    for path in FILES.iter().map(|f| f.0).chain([ICON]) {
+    for path in FILES.iter().map(|f| f.0).chain(ICONS.map(|i| i.0)) {
         match fs::remove_file(share.join(path)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
@@ -151,9 +159,14 @@ mod tests {
         }
         let desktop = fs::read_to_string(t.path().join(FILES[0].0)).unwrap();
         assert!(desktop.contains(r#"Exec="/chez moi/100 %% \\$HOME/RARAR.AppImage" %F"#), "{desktop}");
-        assert!(t.path().join(ICON).is_file());
+        for (path, bytes) in ICONS {
+            assert_eq!(fs::read(t.path().join(path)).unwrap(), bytes, "{path}");
+        }
         remove_from(t.path()).unwrap();
         remove_from(t.path()).unwrap();
+        for (path, _) in ICONS {
+            assert!(!t.path().join(path).exists(), "{path}");
+        }
         let left: Vec<_> = fs::read_dir(t.path().join("applications")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left, ["autre.desktop"]);
     }
