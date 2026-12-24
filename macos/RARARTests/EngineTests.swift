@@ -136,4 +136,11 @@ private final class Folder {
         _ = try f.write("a 2.txt", "x")
         #expect(file.unique.lastPathComponent == "a 3.txt")
     }
+
+    @Test func styles() throws {
+        #expect(Engine.styles.count == 25)
+        #expect(Set(Engine.styles.map(\.id)).count == 25)
+        #expect(try #require(Engine.styles.first { $0.id == "windows-95" }).controls == .bevel)
+        #expect(Engine.styles.allSatisfy { $0.background.count == 3 && $0.signature.count == 2 })
+    }
 }

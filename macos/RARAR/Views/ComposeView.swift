@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ComposeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.appStyle) private var style
+    @Environment(\.styleEffects) private var effects
     @Bindable var model: ComposeModel
     @State private var selection: Set<URL> = []
 
@@ -27,6 +29,11 @@ struct ComposeView: View {
                     .help("Ajouter des fichiers ou des dossiers")
             }
         }
+    }
+
+    private var listFill: AnyShapeStyle {
+        guard let style else { return AnyShapeStyle(.background.opacity(0.55)) }
+        return AnyShapeStyle(Color(hex: style.surface).opacity(effects ? style.cardOpacity / 100 : 1))
     }
 
     private var subtitle: String {
@@ -63,7 +70,7 @@ struct ComposeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background.opacity(0.55), in: .rect(cornerRadius: 20))
+        .background(listFill, in: .rect(cornerRadius: 20))
         .clipShape(.rect(cornerRadius: 20))
         .padding(.vertical, 16)
     }
@@ -103,7 +110,7 @@ struct ComposeView: View {
             }
             VStack(spacing: 8) {
                 Button { app.create(model) } label: { Text("Compresser").frame(maxWidth: .infinity) }
-                    .buttonStyle(.glassProminent)
+                    .styledButton(prominent: true)
                     .controlSize(.extraLarge)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.problem != nil)
@@ -112,7 +119,7 @@ struct ComposeView: View {
         }
         .controlSize(.large)
         .padding(20)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .card(cornerRadius: 26)
         .animation(.snappy, value: model.encrypts)
     }
 

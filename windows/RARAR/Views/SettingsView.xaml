@@ -30,6 +30,16 @@
                     <ComboBoxItem Content="Mica" /><ComboBoxItem Content="Mica Alt" /><ComboBoxItem Content="Acrylic" />
                 </ComboBox>
             </Grid>
+            <Grid Style="{StaticResource Row}">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,80,0">
+                    <TextBlock Text="Effets visuels" />
+                    <TextBlock Text="Transparences, ombres, lueurs et animations des styles." Style="{StaticResource Hint}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="Effects" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="0" OnContent="" OffContent="" Toggled="OnEffects" AutomationProperties.Name="Effets visuels" />
+            </Grid>
+            <TextBlock Text="Style" Style="{StaticResource Section}" />
+            <TextBlock Style="{StaticResource Hint}" Margin="4,0,0,4" Text="« Classique » suit le thème et la matière choisis au-dessus." />
+            <GridView x:Name="Styles" SelectionMode="Single" SelectionChanged="OnStyle" AutomationProperties.Name="Style" />
 
             <TextBlock Text="Archives" Style="{StaticResource Section}" />
             <Grid Style="{StaticResource Row}">

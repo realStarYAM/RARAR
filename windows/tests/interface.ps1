@@ -154,6 +154,16 @@ function Absent($nom, $secondes = 10) {
 }
 function Motif($e, $motif) { $e.GetCurrentPattern($motif::Pattern) }
 function Cliquer($nom, $type = 'Button') { (Motif (Attendre $nom $type) ([Windows.Automation.InvokePattern])).Invoke() }
+# Le nom du bouton change avec la langue de Windows.
+function Retour {
+    for ($i = 0; $i -lt 50; $i++) {
+        foreach ($e in (Racine).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) {
+            try { if ($e.Current.ClassName -eq 'Button' -and $e.Current.AutomationId -like '*Back*') { (Motif $e ([Windows.Automation.InvokePattern])).Invoke(); return } } catch { }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'Bouton Retour introuvable'
+}
 function Choisir($nom) { (Motif (Attendre $nom 'ListItem') ([Windows.Automation.SelectionItemPattern])).Select() }
 function Ecrire($nom, $texte) { (Motif (Attendre $nom 'Edit') ([Windows.Automation.ValuePattern])).SetValue($texte) }
 function Photo($nom) {
@@ -329,6 +339,21 @@ try {
             }
             Fermer
         }
+    }
+    Verifier 'les 25 styles, puis le classique' {
+        Regler 'Light'; Lancer; [void](Attendre 'Ouvrir une archive' 'Button')
+        $noms = 'Liquid Glass', 'Liquid Glass Dark', 'Fluent Design', 'Mica', 'Acrylic', 'GNOME / Adwaita', 'Aurora Glass', 'Windows 95', 'Windows XP',
+            'Windows 7 Aero', 'macOS Aqua', 'Ubuntu', 'Material You', 'OLED Black', 'RGB Gamer', 'Cyberpunk', 'Neon Purple', 'Matrix', 'Galaxy', 'Ocean',
+            'Sunset', 'Dracula', 'Nord', 'Kabyle', 'RARAR Signature'
+        foreach ($nom in $noms + 'Classique') {
+            # Chaque style habille un écran neuf : c'est là qu'une ressource refusée par WinUI arrêterait l'app.
+            Cliquer 'Réglages'; Choisir $nom; Start-Sleep -Milliseconds 400
+            Retour; [void](Attendre 'Ouvrir une archive' 'Button'); Start-Sleep -Milliseconds 400
+            Photo ('style-' + ($nom -replace '[ /]+', '-').ToLower())
+        }
+        Cliquer 'Réglages'; Choisir 'Cyberpunk'; Start-Sleep -Milliseconds 400; Fermer
+        Exiger ((Get-Content "$app2\Réglages\reglages.json" -Raw | ConvertFrom-Json).Style -eq 'cyberpunk') 'Style non enregistré'
+        Lancer; [void](Attendre 'Ouvrir une archive' 'Button'); Fermer
     }
     "$total essais de l'interface réussis. Captures : $Sortie"
 }

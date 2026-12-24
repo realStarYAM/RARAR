@@ -4,10 +4,13 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
+use rarar_core::themes;
 
 use crate::app::App;
 use crate::integration;
 use crate::prefs::Theme;
+use crate::theme;
+use crate::views::label_of;
 
 const THEMES: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
 
@@ -26,8 +29,27 @@ pub fn show(app: &Rc<App>) {
             app.apply_theme();
         }
     ));
+    let effects = adw::SwitchRow::builder()
+        .title("Effets visuels")
+        .subtitle("Transparences, ombres, lueurs et animations des styles")
+        .active(prefs.effects)
+        .build();
+    effects.connect_active_notify(glib::clone!(
+        #[weak]
+        app,
+        move |row| {
+            app.change_prefs(|p| p.effects = row.is_active());
+            app.apply_theme();
+        }
+    ));
     let appearance = adw::PreferencesGroup::builder().title("Apparence").build();
     appearance.add(&theme);
+    appearance.add(&effects);
+    let styles = adw::PreferencesGroup::builder()
+        .title("Style")
+        .description("« Classique » suit le thème clair ou sombre choisi au-dessus.")
+        .build();
+    styles.add(&gallery(app, prefs.style.as_deref()));
 
     let on_open = adw::ComboRow::builder()
         .title("Ouvrir une archive par double-clic")
@@ -65,6 +87,7 @@ pub fn show(app: &Rc<App>) {
 
     let page = adw::PreferencesPage::new();
     page.add(&appearance);
+    page.add(&styles);
     page.add(&archives);
     // Un paquet installé par le système apporte déjà ses menus.
     if !integration::is_provided_by_system() {
@@ -91,6 +114,54 @@ pub fn show(app: &Rc<App>) {
     let dialog = adw::PreferencesDialog::builder().title("Réglages").build();
     dialog.add(&page);
     dialog.present(Some(&app.window));
+}
+
+/// Les styles, chacun avec un aperçu. Un clic l'applique aussitôt à toute la fenêtre, et l'enregistre.
+fn gallery(app: &Rc<App>, chosen: Option<&str>) -> gtk::FlowBox {
+    let grid = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(true)
+        .min_children_per_line(2)
+        .max_children_per_line(4)
+        .column_spacing(4)
+        .row_spacing(4)
+        .build();
+    let chosen = chosen.and_then(themes::theme);
+    let mut first: Option<gtk::ToggleButton> = None;
+    for style in std::iter::once(None).chain(themes::THEMES.iter().map(Some)) {
+        let name = style.map_or("Classique", |t| t.name);
+        let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
+        match style {
+            Some(t) => {
+                let picture = gtk::DrawingArea::builder().content_width(118).content_height(70).build();
+                picture.set_draw_func(move |_, c, width, height| {
+                    // Un aperçu raté n'empêche pas de choisir le style.
+                    let _ = theme::draw_preview(c, t, f64::from(width), f64::from(height));
+                });
+                content.append(&picture);
+            }
+            None => content.append(&gtk::Image::builder().icon_name("preferences-desktop-appearance-symbolic").pixel_size(40).height_request(70).build()),
+        }
+        content.append(&gtk::Label::builder().label(name).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption"]).build());
+        let button = gtk::ToggleButton::builder().child(&content).css_classes(["flat", "vignette"]).build();
+        label_of(&button, name);
+        button.set_group(first.as_ref());
+        button.set_active(style == chosen);
+        button.connect_toggled(glib::clone!(
+            #[weak]
+            app,
+            move |button| {
+                if button.is_active() {
+                    app.change_prefs(|p| p.style = style.map(|t| t.id.to_owned()));
+                    app.apply_theme();
+                }
+            }
+        ));
+        first.get_or_insert(button.clone());
+        let cell = gtk::FlowBoxChild::builder().child(&button).focusable(false).build();
+        grid.append(&cell);
+    }
+    grid
 }
 
 pub fn show_about(app: &Rc<App>) {

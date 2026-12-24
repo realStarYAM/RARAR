@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Rarar.Engine;
 using Rarar.Models;
 using Rarar.Support;
 using Rarar.Views;
@@ -19,6 +20,7 @@ public sealed partial class MainWindow : Window, IAppWindow
 {
     private readonly SemaphoreSlim dialogs = new(1);
     private readonly Taskbar taskbar;
+    private readonly Microsoft.UI.System.ThemeSettings colors;
     private Screen? beforeSettings;
     private bool closing;
 
@@ -33,6 +35,8 @@ public sealed partial class MainWindow : Window, IAppWindow
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "RARAR.ico"));
         taskbar = new(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        colors = Microsoft.UI.System.ThemeSettings.CreateForWindowId(AppWindow.Id);
+        colors.Changed += (_, _) => ApplyAppearance();
         ApplyAppearance();
         Resize();
 
@@ -51,16 +55,31 @@ public sealed partial class MainWindow : Window, IAppWindow
 
     public void ApplyAppearance()
     {
-        Root.RequestedTheme = Model.Preferences.Theme switch
+        // Le contraste élevé demandé à Windows passe avant nos couleurs.
+        var style = colors.HighContrast ? null : RararEngine.Styles.FirstOrDefault(s => s.Id == Model.Preferences.Style);
+        var changed = style != Styler.Current || Model.Preferences.Effects != Styler.Effects;
+        if (changed) Styler.Apply(style, Model.Preferences.Effects);
+        var theme = Model.Preferences.Theme switch
         {
+            _ when style is not null => style.Dark ? ElementTheme.Dark : ElementTheme.Light,
             AppTheme.Light => ElementTheme.Light,
             AppTheme.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
+        // WinUI ne relit ses ressources que si le thème change : un aller-retour les applique aussitôt.
+        if (changed) Root.RequestedTheme = Root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        Root.RequestedTheme = theme;
+        Styler.PaintBackground(Back);
+        Host.ContentTransitions = style is not null && Styler.Animated
+            ? [new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 12 }] : null;
+        Tray.Animate(Styler.Animated);
         // Windows remplace lui-même ces matières par une couleur unie si la transparence est désactivée,
         // en économie d'énergie ou en contraste élevé.
         SystemBackdrop = Model.Preferences.Material switch
         {
+            _ when style is not null && (style.Material == StyleMaterial.Solid || !Styler.Effects) => null,
+            _ when style is { Material: StyleMaterial.Acrylic } => new DesktopAcrylicBackdrop(),
+            _ when style is not null => new MicaBackdrop(),
             Material.Acrylic => new DesktopAcrylicBackdrop(),
             Material.MicaAlt => new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt },
             _ => new MicaBackdrop(),

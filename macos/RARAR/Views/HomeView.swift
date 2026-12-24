@@ -50,18 +50,18 @@ struct HomeView: View {
                     Button { model.chooseFiles(archivesOnly: true) } label: {
                         Label("Ouvrir une archive", systemImage: "archivebox").frame(minWidth: 150)
                     }
-                    .buttonStyle(.glass)
+                    .styledButton()
                     Button { model.chooseFiles(archivesOnly: false) } label: {
                         Label("Compresser", systemImage: "arrow.down.right.and.arrow.up.left").frame(minWidth: 150)
                     }
-                    .buttonStyle(.glassProminent)
+                    .styledButton(prominent: true)
                 }
                 .controlSize(.extraLarge)
             }
         }
         .padding(.horizontal, 48)
         .padding(.vertical, 36)
-        .glassEffect(isTargeted ? .regular.tint(.accentColor.opacity(0.18)) : .regular, in: .rect(cornerRadius: 36))
+        .card(cornerRadius: 36, isTargeted: isTargeted)
         .scaleEffect(isTargeted ? 0.97 : 1)
         .animation(.spring(duration: 0.35, bounce: 0.3), value: isTargeted)
     }
@@ -85,7 +85,7 @@ struct HomeView: View {
                         }
                         .frame(maxWidth: 200)
                     }
-                    .buttonStyle(.glass)
+                    .styledButton()
                     .controlSize(.large)
                     .help(url.path)
                 }

@@ -265,6 +265,20 @@ public sealed class Tests
     }
 
     [TestMethod]
+    public void StylesAreListedAndKept()
+    {
+        Assert.HasCount(25, RararEngine.Styles);
+        Assert.AreEqual(StyleControls.Bevel, RararEngine.Styles.Single(s => s.Id == "windows-95").Controls);
+        // Un réglage écrit avant les styles garde l'apparence de Windows.
+        var old = System.Text.Json.JsonSerializer.Deserialize("""{"Theme":"Dark"}""", PreferencesJson.Default.Preferences)!;
+        Assert.IsNull(old.Style);
+        Assert.IsTrue(old.Effects);
+        old.Style = "kabyle";
+        var text = System.Text.Json.JsonSerializer.Serialize(old, PreferencesJson.Default.Preferences);
+        Assert.AreEqual("kabyle", System.Text.Json.JsonSerializer.Deserialize(text, PreferencesJson.Default.Preferences)!.Style);
+    }
+
+    [TestMethod]
     public async Task ErrorsAreTranslated()
     {
         var damaged = File_("abîmée.zip", "ceci n'est pas une archive");

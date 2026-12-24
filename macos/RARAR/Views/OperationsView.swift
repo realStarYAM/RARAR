@@ -27,6 +27,7 @@ struct OperationsView: View {
 
 struct OperationCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appStyle) private var style
     let operation: Operation
 
     var body: some View {
@@ -57,7 +58,7 @@ struct OperationCard: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .card(cornerRadius: 22)
         .accessibilityElement(children: .contain)
     }
 
@@ -102,7 +103,7 @@ struct OperationCard: View {
         switch operation.state {
         case .finished: .green
         case .failed: .orange
-        default: .accentColor
+        default: style.map { Color(hex: $0.link) } ?? .accentColor
         }
     }
 

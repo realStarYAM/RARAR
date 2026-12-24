@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.appStyle) private var style
     @State private var isTargeted = false
 
     var body: some View {
@@ -29,7 +30,7 @@ struct MainView: View {
         switch model.screen {
         case .home:
             HomeView(isTargeted: isTargeted)
-                .containerBackground(for: .window) { Backdrop() }
+                .containerBackground(for: .window) { Backdrop(style: style) }
                 .navigationTitle("RARAR")
                 .toolbar(removing: .title)
         case .opening(let url):
@@ -43,7 +44,7 @@ struct MainView: View {
             ArchiveView(model: archive).id(archive.id)
         case .compose(let compose):
             ComposeView(model: compose)
-                .containerBackground(for: .window) { Backdrop() }
+                .containerBackground(for: .window) { Backdrop(style: style) }
         }
     }
 }

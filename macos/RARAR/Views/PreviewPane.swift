@@ -33,11 +33,11 @@ struct PreviewPane: View {
             ProgressView().controlSize(.small)
         case .onRequest:
             placeholder(item) {
-                Button("Charger l’aperçu") { preview.show(item, in: model, force: true) }.buttonStyle(.glass)
+                Button("Charger l’aperçu") { preview.show(item, in: model, force: true) }.styledButton()
             }
         case .failed(let error) where error.needsPassword:
             placeholder(item) {
-                Button("Déverrouiller", systemImage: "lock.open") { app.unlock(model) }.buttonStyle(.glass)
+                Button("Déverrouiller", systemImage: "lock.open") { app.unlock(model) }.styledButton()
             }
         case .failed(let error):
             placeholder(item) {

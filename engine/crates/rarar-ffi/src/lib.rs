@@ -98,6 +98,11 @@ pub extern "C" fn rarar_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn rarar_themes() -> *mut c_char {
+    to_c(&themes::THEMES)
+}
+
 /// # Safety
 /// `s` doit être nul ou venir de cette bibliothèque, et n'être libéré qu'une fois.
 #[unsafe(no_mangle)]

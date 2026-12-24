@@ -26,6 +26,41 @@ public enum CompressionLevel
     [JsonStringEnumMemberName("maximum")] Maximum,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<StyleMaterial>))]
+public enum StyleMaterial
+{
+    [JsonStringEnumMemberName("solid")] Solid,
+    [JsonStringEnumMemberName("mica")] Mica,
+    [JsonStringEnumMemberName("acrylic")] Acrylic,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<StyleControls>))]
+public enum StyleControls
+{
+    [JsonStringEnumMemberName("flat")] Flat,
+    [JsonStringEnumMemberName("fluent")] Fluent,
+    [JsonStringEnumMemberName("glass")] Glass,
+    [JsonStringEnumMemberName("bevel")] Bevel,
+    [JsonStringEnumMemberName("gloss")] Gloss,
+    [JsonStringEnumMemberName("tonal")] Tonal,
+    [JsonStringEnumMemberName("neon")] Neon,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<StyleShadow>))]
+public enum StyleShadow
+{
+    [JsonStringEnumMemberName("none")] None,
+    [JsonStringEnumMemberName("soft")] Soft,
+    [JsonStringEnumMemberName("deep")] Deep,
+    [JsonStringEnumMemberName("glow")] Glow,
+}
+
+/// <summary>Un des 25 styles, décrits dans `rarar-core/src/themes.rs`.</summary>
+public sealed record AppStyle(
+    string Id, string Name, bool Dark, IReadOnlyList<string> Background, string Surface, string Text, string Secondary,
+    string Accent, string OnAccent, string Link, IReadOnlyList<string> Signature, byte Radius, StyleMaterial Material, byte Opacity,
+    StyleControls Controls, byte ControlRadius, string Border, byte CardOpacity, StyleShadow Shadow, int Motion);
+
 public sealed record ArchiveEntry(
     string Path, bool IsDir, bool IsLink, long? Size, long? CompressedSize, long? Modified, bool Encrypted);
 
@@ -135,5 +170,6 @@ public sealed class EngineException(EngineFailure failure) : Exception(failure.D
 [JsonSerializable(typeof(Reply<ArchiveListing>), TypeInfoPropertyName = "ReplyArchiveListing")]
 [JsonSerializable(typeof(Reply<PreviewContent>), TypeInfoPropertyName = "ReplyPreviewContent")]
 [JsonSerializable(typeof(JobStatus))]
+[JsonSerializable(typeof(IReadOnlyList<AppStyle>), TypeInfoPropertyName = "Styles")]
 [JsonSerializable(typeof(JobRequest))]
 internal sealed partial class EngineJson : JsonSerializerContext;

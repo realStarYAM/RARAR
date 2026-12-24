@@ -52,6 +52,7 @@ impl HomeView {
             .child(&adw::ButtonContent::builder().icon_name("package-x-generic-symbolic").label("Compresser").build())
             .always_show_arrow(true)
             .menu_model(&menu)
+            .css_classes(["habille"])
             .build();
         compress.update_property(&[gtk::accessible::Property::Label("Compresser")]);
         let buttons = gtk::Box::builder().spacing(12).halign(gtk::Align::Center).homogeneous(true).build();
@@ -112,7 +113,7 @@ fn recents(app: &Rc<App>) -> Option<gtk::Box> {
         content.append(
             &gtk::Label::builder().label(&name).ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(16).build(),
         );
-        let button = gtk::Button::builder().child(&content).tooltip_text(path.to_string_lossy()).build();
+        let button = gtk::Button::builder().child(&content).css_classes(["habille"]).tooltip_text(path.to_string_lossy()).build();
         button.update_property(&[gtk::accessible::Property::Label(&name)]);
         button.connect_clicked(glib::clone!(
             #[weak]

@@ -11,6 +11,7 @@ use rarar_core::OperationSummary;
 
 use crate::engine::{Failure, Job, Request};
 use crate::text;
+use crate::theme;
 use crate::views::{hint, icon_button, label_of};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -249,9 +250,10 @@ impl Progress {
 fn draw(c: &cairo::Context, kind: Kind, value: f64, paused: bool, width: f64, height: f64) -> Result<(), cairo::Error> {
     // Couleurs relevées dans le logo.
     let dark = adw::StyleManager::default().is_dark();
-    let (start, end, track) = match dark {
-        true => ((0.424, 0.490, 1.0), (0.349, 0.780, 0.910), (1.0, 0.18)),
-        false => ((0.231, 0.310, 0.878), (0.122, 0.639, 0.788), (0.0, 0.12)),
+    let (start, end, track) = match (theme::current(), dark) {
+        (Some(t), _) => (theme::rgb(t.signature[0]), theme::rgb(t.signature[1]), (f64::from(u8::from(t.dark)), 0.18)),
+        (None, true) => ((0.424, 0.490, 1.0), (0.349, 0.780, 0.910), (1.0, 0.18)),
+        (None, false) => ((0.231, 0.310, 0.878), (0.122, 0.639, 0.788), (0.0, 0.12)),
     };
     let bar = |x: f64, w: f64| {
         let r = (height / 2.0).min(w / 2.0);

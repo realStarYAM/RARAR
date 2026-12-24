@@ -8,6 +8,9 @@ nonisolated enum Preferences {
     static let showPreview = "showPreview"
     static let format = "format"
     static let level = "level"
+    /// Un des 25 styles du moteur. Vide : l'apparence de macOS.
+    static let style = "style"
+    static let effects = "effects"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -15,6 +18,8 @@ nonisolated enum Preferences {
             excludeJunk: true,
             extractOnOpen: false,
             showPreview: true,
+            style: "",
+            effects: true,
             format: ArchiveFormat.zip.rawValue,
             level: CompressionLevel.normal.rawValue,
         ])

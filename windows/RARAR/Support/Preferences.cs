@@ -14,6 +14,10 @@ public enum Material { Mica, MicaAlt, Acrylic }
 public sealed class Preferences
 {
     public AppTheme Theme { get; set; } = AppTheme.System;
+    /// <summary>Un des 25 styles du moteur. Aucun : l'apparence de Windows, selon les deux réglages voisins.</summary>
+    public string? Style { get; set; }
+    /// <summary>Transparences, ombres, lueurs et animations des styles.</summary>
+    public bool Effects { get; set; } = true;
     public Material Material { get; set; } = Material.Mica;
     public bool RevealWhenDone { get; set; } = true;
     public bool ExcludeJunk { get; set; } = true;

@@ -3,6 +3,8 @@
     <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
         <Grid x:Name="Center" Padding="24">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="24" MaxWidth="560">
+                <Grid>
+                <Border x:Name="Shade" />
                 <Border x:Name="Panel" Style="{StaticResource Card}" CornerRadius="16" Padding="40,32">
                     <StackPanel Spacing="18">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="30">
@@ -39,6 +41,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                </Grid>
                 <StackPanel x:Name="RecentPanel" Spacing="8">
                     <TextBlock Text="Récentes" Style="{StaticResource Hint}" HorizontalAlignment="Center" />
                     <StackPanel x:Name="Recents" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" />

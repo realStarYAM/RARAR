@@ -548,7 +548,7 @@ impl ArchiveView {
         if item.is_folder || item.is_link {
             self.preview.set_child(Some(&placeholder(&item, None)));
         } else if locked {
-            let button = gtk::Button::builder().label("Déverrouiller").action_name("archive.unlock").build();
+            let button = gtk::Button::builder().label("Déverrouiller").css_classes(["habille"]).action_name("archive.unlock").build();
             self.preview.set_child(Some(&placeholder(&item, Some(button.upcast()))));
         } else if cost > AUTOMATIC_LIMIT {
             let button = gtk::Button::with_label("Charger l’aperçu");
@@ -583,7 +583,7 @@ impl ArchiveView {
                 let wait = gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).build();
                 this.preview.set_child(Some(&wait));
                 let content = engine::preview(path, item.id.clone(), password).await;
-                let open = || Some(gtk::Button::builder().label("Ouvrir").action_name("archive.open").build().upcast());
+                let open = || Some(gtk::Button::builder().label("Ouvrir").css_classes(["habille"]).action_name("archive.open").build().upcast());
                 let widget = match content {
                     Ok(PreviewContent::Text { text, truncated, .. }) => text_view(&text, truncated),
                     Ok(PreviewContent::Image { base64_data, .. }) => match picture(base64_data).await {

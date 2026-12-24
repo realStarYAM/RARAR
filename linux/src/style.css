@@ -6,5 +6,7 @@
 .vise .fleche.droite { margin-right: 14px; margin-left: -14px; }
 .travail { padding: 12px 16px; }
 .apercu-texte { background: none; font-size: 0.9em; }
+.vignette { padding: 6px; border-radius: 12px; }
+.vignette:checked { background-color: alpha(@accent_bg_color, 0.18); box-shadow: inset 0 0 0 2px @accent_bg_color; }
 .barre { padding: 6px 12px; }
 .chemin button { padding: 2px 8px; min-height: 24px; font-weight: normal; }

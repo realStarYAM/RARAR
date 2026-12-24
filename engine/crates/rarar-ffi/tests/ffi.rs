@@ -171,3 +171,14 @@ fn preview_stays_in_memory() {
     let none = take(unsafe { rarar_preview(ptr::null(), ptr::null(), ptr::null()) });
     assert_eq!(none["error"]["code"], "invalid_input");
 }
+
+#[test]
+fn themes_are_listed() {
+    let themes = take(rarar_themes());
+    let themes = themes.as_array().unwrap();
+    assert_eq!(themes.len(), 25);
+    for t in themes {
+        assert!(t["id"].is_string() && t["onAccent"].is_string() && t["dark"].is_boolean(), "{t}");
+        assert_eq!((t["background"].as_array().unwrap().len(), t["signature"].as_array().unwrap().len()), (3, 2));
+    }
+}

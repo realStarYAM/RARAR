@@ -14,6 +14,7 @@ struct ArchiveView: View {
 
     var body: some View {
         table
+            .styledList()
             .safeAreaInset(edge: .bottom, spacing: 0) { PathBar(model: model) }
             .inspector(isPresented: $showPreview) {
                 PreviewPane(item: selectedItem, selectionCount: model.selection.count, model: model, preview: preview)

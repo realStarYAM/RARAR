@@ -7,22 +7,22 @@ struct RARARApp: App {
 
     var body: some Scene {
         Window("RARAR", id: "main") {
-            MainView().environment(model)
+            MainView().styled().environment(model)
         }
         .defaultSize(width: 980, height: 640)
         .commands { AppCommands(model: model) }
 
-        Window("À propos de RARAR", id: "about") { AboutView() }
+        Window("À propos de RARAR", id: "about") { AboutView().styled() }
             .windowResizability(.contentSize)
             .restorationBehavior(.disabled)
             .defaultLaunchBehavior(.suppressed)
 
-        Window("Licences et crédits", id: "licenses") { LicensesView() }
+        Window("Licences et crédits", id: "licenses") { LicensesView().styled() }
             .defaultSize(width: 760, height: 600)
             .restorationBehavior(.disabled)
             .defaultLaunchBehavior(.suppressed)
 
-        Settings { SettingsView() }
+        Settings { SettingsView().styled() }
     }
 }
 
