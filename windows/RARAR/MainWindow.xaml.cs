@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window, IAppWindow
         Styler.PaintBackground(Back);
         Host.ContentTransitions = style is not null && Styler.Animated
             ? [new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 12 }] : null;
+        Tray.Animate(Styler.Animated);
         // Windows remplace lui-même ces matières par une couleur unie si la transparence est désactivée,
         // en économie d'énergie ou en contraste élevé.
         SystemBackdrop = Model.Preferences.Material switch

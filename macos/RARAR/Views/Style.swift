@@ -58,8 +58,11 @@ private struct Styled: ViewModifier {
     @AppStorage(Preferences.effects) private var effects = true
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var style: AppStyle? { contrast == .increased ? nil : Engine.styles.first { $0.id == id } }
+    /// Un style sans effets coupe toutes les animations de la fenêtre, pas seulement celles de ses boutons.
+    private var isStill: Bool { style.map { !effects || reduceMotion || $0.motion == 0 } ?? false }
 
     func body(content: Content) -> some View {
         Group {
@@ -74,6 +77,11 @@ private struct Styled: ViewModifier {
         .environment(\.appStyle, style)
         .environment(\.styleEffects, effects && !reduceTransparency)
         .preferredColorScheme(style.map { $0.dark ? .dark : .light })
+        .transaction { [isStill] in
+            guard isStill else { return }
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
     }
 }
 

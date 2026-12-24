@@ -131,6 +131,7 @@ fn css(t: &Theme, effects: bool, variables: bool) -> String {
 
 const COMMON: &str = "
 window.background { color: @t_text; background-color: @t_back1; background-image: linear-gradient(135deg, @t_back0, @t_back1 50%, @t_back2); }
+.accueil, .fleche { transition-duration: DUREE; }
 .dim-label, .dimmed, row .subtitle, .title .subtitle { opacity: 1; color: @t_second; }
 columnview header button, columnview header button * { opacity: 1; color: @t_second; }
 headerbar .subtitle { opacity: 1; color: @t_second; }

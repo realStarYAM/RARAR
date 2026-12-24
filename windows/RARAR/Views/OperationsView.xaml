@@ -2,9 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="using:Rarar.Models" xmlns:views="using:Rarar.Views" Visibility="Collapsed">
     <ScrollViewer MaxHeight="250" Padding="16,8,16,16" VerticalScrollBarVisibility="Auto">
         <ItemsControl x:Name="List">
-            <ItemsControl.ItemContainerTransitions>
-                <TransitionCollection><AddDeleteThemeTransition /><RepositionThemeTransition /></TransitionCollection>
-            </ItemsControl.ItemContainerTransitions>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:Operation">
                     <!-- Acrylic : la liste de fichiers passe derrière, floutée. -->

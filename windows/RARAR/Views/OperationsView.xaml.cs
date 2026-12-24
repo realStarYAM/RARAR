@@ -24,6 +24,10 @@ public sealed partial class OperationsView : UserControl
         }
     }
 
+    /// <summary>L'arrivée et le départ des travaux, animés sauf si le style s'en passe.</summary>
+    public void Animate(bool animated) => List.ItemContainerTransitions = animated
+        ? [new Microsoft.UI.Xaml.Media.Animation.AddDeleteThemeTransition(), new Microsoft.UI.Xaml.Media.Animation.RepositionThemeTransition()] : [];
+
     public static Brush Tint(JobState state) => Ui.Brush(state switch
     {
         JobState.Finished => "SystemFillColorSuccessBrush",
